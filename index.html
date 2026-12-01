@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>带薪摸鱼 · 原型</title>
+<style>
+  html, body {
+    margin: 0; height: 100%; overflow: hidden;
+    background: #2B2D31;
+    touch-action: none; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas { position: absolute; display: block; touch-action: none; }
+  #salary {
+    position: absolute; inset: 0; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(0, 0, 0, 0.45);
+    font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #salary.show { display: flex; }
+  #salary .box { background: #fff; border-radius: 16px; padding: 22px; width: min(300px, 80vw); }
+  #salary .t { font-size: 17px; font-weight: 600; color: #3A3A3A; }
+  #salary .s { font-size: 13px; color: #7A7A7A; margin: 4px 0 14px; }
+  #salary input {
+    width: 100%; box-sizing: border-box; font-size: 18px; padding: 10px 12px;
+    border: 1.5px solid #D9D4C7; border-radius: 10px;
+    -webkit-user-select: text; user-select: text;
+  }
+  #salary .row { display: flex; gap: 10px; margin-top: 16px; }
+  #salary button {
+    flex: 1; font-size: 16px; padding: 10px 0; border-radius: 10px;
+    border: 1.5px solid #D9D4C7; background: #fff; color: #3A3A3A;
+  }
+  #salary button.ok { background: #1D9E75; border-color: #1D9E75; color: #fff; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="salary">
+  <div class="box">
+    <div class="t">你的月薪是多少？</div>
+    <div class="s">只存在这台手机上，不会上传</div>
+    <input id="salaryInput" type="number" inputmode="decimal" placeholder="8000">
+    <div class="row">
+      <button id="salaryCancel">跳过</button>
+      <button id="salaryOk" class="ok">确定</button>
+    </div>
+  </div>
+</div>
+<script src="js/config.js"></script>
+<script src="js/game.js"></script>
+<script src="js/render.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

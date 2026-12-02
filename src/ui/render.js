@@ -11,9 +11,11 @@ export const COL = {
   panel: '#FFF5E7', outline: '#473A35',
 };
 
+const OFFICE_MAP = 'assets/office-map.webp';
+
 // 所有要加载的图（键就是路径）
 export function allImagePaths() {
-  const out = [];
+  const out = [OFFICE_MAP];
   ['b1', 'b1_hand', 'b2', 'b2_open', 'b3', 'b4', 'b4_open', 'b4_face', 'e1', 'e2', 'e3', 'e4', 'e5', 'e7', 's3']
     .forEach(k => M[k] && out.push(M[k].src));
   (M.videos || []).forEach(s => out.push(s));
@@ -649,17 +651,57 @@ export function drawMenu(P, app, save, d) {
   P.translate(0, 0);
 }
 
+// 路线坐标以地图左上角为原点，按 680 × 510 的显示尺寸标定。
+const briefingRoutes = {
+  boss: [[280, 107], [280, 147], [340, 147], [340, 181]],
+  cleaner: [[425, 107], [425, 147], [392, 147], [392, 166]],
+  juan: [[516, 289], [458, 289], [458, 138], [280, 138], [280, 105]],
+  hr: [[90, 441], [340, 441], [340, 350]],
+};
+
+function drawOfficeBriefing(P, lv) {
+  const x = 35, y = 216;
+  if (!P.image(OFFICE_MAP, x, y, 680, 510)) {
+    drawMap(P, 50, y + 50, 1, { lv, boss: { node: 0 } }, lv.newRoute);
+    return;
+  }
+  const route = briefingRoutes[lv.newRoute];
+  if (route) {
+    for (let i = 1; i < route.length; i++) {
+      const [ax, ay] = route[i - 1], [bx, by] = route[i];
+      const length = Math.hypot(bx - ax, by - ay);
+      const dx = (bx - ax) / length, dy = (by - ay) / length;
+      for (let pos = 0; pos < length; pos += 17) {
+        const end = Math.min(pos + 11, length);
+        P.line(x + ax + pos * dx, y + ay + pos * dy,
+          x + ax + end * dx, y + ay + end * dy, COL.coral, 6);
+      }
+      if (i === route.length - 1) {
+        const tx = x + bx, ty = y + by;
+        P.poly([[tx, ty], [tx - 15 * dx + 9 * dy, ty - 15 * dy - 9 * dx],
+          [tx - 15 * dx - 9 * dy, ty - 15 * dy + 9 * dx]], COL.coral);
+      }
+    }
+  }
+  pill(P, '老板办公室', x + 278, y + 58, 23, COL.ink, COL.panel, COL.line);
+  pill(P, '你的工位', x + 245, y + 234, 23, COL.teal, COL.panel, COL.line);
+  if (lv.newRoute === 'cleaner') pill(P, '茶水间', x + 425, y + 58, 23, COL.ink, COL.panel, COL.line);
+  if (lv.juan) pill(P, '邻座', x + 583, y + 197, 23, COL.ink, COL.panel, COL.line);
+  if (lv.hr) pill(P, '后门', x + 76, y + 394, 23, COL.ink, COL.panel, COL.line);
+}
+
 // ---------- 开场 ----------
 export function drawIntro(P, app, lv, activity, d) {
   fullRect(P, d, COL.bg);
   P.translate(d.ox, blockTop(d));
+  P.imageSub(M.b1.src, 0, 0, M.b1.w, 380, 0, 0, 750, 260);
+  P.box(18, 200, 714, 1095, 26, COL.panel, COL.line, 3);
   button(P, app, 'menu', { x: 30, y: 36, w: 130, h: 70 }, '返回', { fill: COL.panel, color: COL.ink, size: 28, stroke: COL.line });
-  P.text(lv.name, 375, 190, 76, COL.ink, 'center', true);
-  P.text('今日目标：摸鱼值 ' + lv.target, 375, 272, 34, COL.teal, 'center', true);
-  drawMap(P, 50, 320, 1, {
-    lv, boss: { node: 0 }, cleaner: lv.cleaner ? { node: 0 } : null,
-    hr: lv.hr ? { node: 0 } : null, juan: lv.juan ? { state: 'seat' } : null,
-  }, lv.newRoute);
+  P.box(186, 37, 500, 150, 18, COL.panel, COL.outline, 3);
+  for (const x of [240, 436, 632]) P.box(x, 24, 12, 30, 6, COL.sub);
+  P.text(lv.name, 435, 88, 56, COL.ink, 'center', true);
+  P.text('今日目标：摸鱼值 ' + lv.target, 435, 149, 29, COL.teal, 'center', true);
+  drawOfficeBriefing(P, lv);
   // 说明文字太长时自动缩小字号
   const widest = Math.max.apply(null, lv.intro.split('\n').map(l => P.measure(l, 28)));
   P.lines(lv.intro, 375, 800, Math.min(28, Math.floor(28 * 680 / widest)), COL.ink, 'center');

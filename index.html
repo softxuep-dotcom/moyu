@@ -6,9 +6,10 @@
 <title>带薪摸鱼 · 原型</title>
 <link rel="icon" href="./assets/icon.png">
 <style>
+  :root { --paper: #fff5e7; --ink: #473a35; --edge: #b8a18c; --denim: #455974; }
   html, body {
     margin: 0; height: 100%; overflow: hidden;
-    background: #F4F1EA;   /* 和游戏底色一致：画面铺满屏幕，不再留黑边 */
+    background: #F4E5D1;   /* 和游戏底色一致：画面铺满屏幕，不再留黑边 */
     touch-action: none; -webkit-user-select: none; user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
@@ -21,20 +22,20 @@
     font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   }
   #salary.show { display: flex; }
-  #salary .box { background: #fff; border-radius: 16px; padding: 22px; width: min(300px, 80vw); }
-  #salary .t { font-size: 17px; font-weight: 600; color: #3A3A3A; }
-  #salary .s { font-size: 13px; color: #7A7A7A; margin: 4px 0 14px; }
+  #salary .box { background: var(--paper); border: 2px solid var(--ink); box-shadow: 2px 5px 0 var(--ink); border-radius: 12px; padding: 22px; width: min(300px, 80vw); }
+  #salary .t { font-size: 17px; font-weight: 600; color: var(--ink); }
+  #salary .s { font-size: 13px; color: #705d54; margin: 4px 0 14px; }
   #salary input {
     width: 100%; box-sizing: border-box; font-size: 18px; padding: 10px 12px;
-    border: 1.5px solid #D9D4C7; border-radius: 10px;
+    border: 1.5px solid var(--edge); border-radius: 10px;
     -webkit-user-select: text; user-select: text;
   }
   #salary .row { display: flex; gap: 10px; margin-top: 16px; }
   #salary button {
     flex: 1; font-size: 16px; padding: 10px 0; border-radius: 10px;
-    border: 1.5px solid #D9D4C7; background: #fff; color: #3A3A3A;
+    border: 1.5px solid var(--edge); background: var(--paper); box-shadow: 0 2px 0 var(--edge); color: var(--ink);
   }
-  #salary button.ok { background: #1D9E75; border-color: #1D9E75; color: #fff; }
+  #salary button.ok { background: var(--denim); border-color: var(--denim); color: #fff; }
 </style>
 </head>
 <body>

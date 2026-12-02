@@ -6,9 +6,9 @@ import M from '../assets-manifest.json';
 import { BASE_W as W, playLayout, blockTop, bgFit } from '../engine/layout.js';
 
 export const COL = {
-  bg: '#F4F1EA', ink: '#3A3A3A', sub: '#7A7A7A', faint: '#B8B2A4', line: '#D9D4C7',
-  teal: '#1D9E75', coral: '#D85A30', amber: '#EF9F27', blue: '#3A6EA5', purple: '#8E7CC3',
-  panel: '#FFFFFF', outline: '#3A3A3A',
+  bg: '#F4E5D1', ink: '#473A35', sub: '#705D54', faint: '#796D62', line: '#B8A18C',
+  teal: '#497461', coral: '#A85436', amber: '#A46124', blue: '#455974', purple: '#796780',
+  panel: '#FFF5E7', outline: '#473A35',
 };
 
 // 所有要加载的图（键就是路径）
@@ -63,7 +63,9 @@ function fullRect(P, d, color) {
 function button(P, app, id, r, label, opts) {
   opts = opts || {};
   const pressed = app && app.pressedId === id;
-  P.box(r.x, r.y + (pressed ? 3 : 0), r.w, r.h, opts.radius || 26, opts.fill || COL.ink, opts.stroke, opts.lw);
+  const radius = opts.radius || 18;
+  P.box(r.x, r.y + 5, r.w, r.h, radius, COL.outline);
+  P.box(r.x, r.y + (pressed ? 3 : 0), r.w, r.h, radius, opts.fill || COL.ink, opts.stroke || COL.outline, opts.lw || 3);
   P.lines(label, r.x + r.w / 2, r.y + r.h / 2 + (pressed ? 3 : 0), opts.size || 34, opts.color || '#FFFFFF', 'center', true);
   if (app) app.buttons.push({ id, rect: { x: r.x + P.tx, y: r.y + P.ty, w: r.w, h: r.h } });
 }
@@ -261,7 +263,7 @@ function drawSide(P, g, view) {
   if (p) P.image(p.src, f.x(p.x), f.y(p.y), p.w * f.s, p.h * f.s);
   // 状态标签和怀疑条放在隔板上
   const top = f.y(M.b3.partitionTop);
-  pill(P, label, 375, top + 35, 28, COL.ink, '#FFFFFF', COL.outline);
+  pill(P, label, 375, top + 35, 28, COL.ink, COL.panel, COL.outline);
   if (j && j.state === 'seat') {
     P.text('卷王怀疑', 40, top + 92, 22, '#FFFFFF', 'left', true);
     P.box(150, top + 80, 560, 24, 12, 'rgba(255,255,255,0.6)');
@@ -323,7 +325,7 @@ function drawPeripheral(P, g, view, onDesk) {
   }
   if (Game.coughing(g)) {
     const y = view.y + 320;
-    P.box(576, y, 150, 84, 22, '#FFFFFF', COL.outline, 3);
+    P.box(576, y, 150, 84, 22, COL.panel, COL.outline, 3);
     P.poly([[700, y + 78], [740, y + 120], [680, y + 82]], '#FFFFFF');
     P.text('咳！', 651, y + 42, 40, COL.coral, 'center', true);
   }
@@ -440,7 +442,7 @@ function drawHUD(P, app, g, L) {
   // 流量（周五起）：Wi-Fi 图标绿 → 黄 → 红
   const wl = Game.wifiLevel(g);
   if (wl >= 0) {
-    const wc = ['#1D9E75', COL.amber, '#E24B4A'][wl];
+    const wc = ['#497461', COL.amber, '#E24B4A'][wl];
     [30, 20, 10].forEach(r => P.arc(600, y0 + 72, r, Math.PI * 1.25, Math.PI * 1.75, wc, 5));
     P.circle(600, y0 + 70, 4, wc);
     if (wl === 2) P.text('!', 626, y0 + 50, 26, '#E24B4A', 'center', true);
@@ -469,9 +471,9 @@ function drawControls(P, app, g, L) {
   Object.keys(L.peeks).forEach(dir => {
     const r = L.peeks[dir];
     const on = g.peek === dir;
-    P.box(r.x, r.y, r.w, r.h, 26, on ? '#2F4B6E' : '#FFFFFF', '#2F4B6E', 3);
+    P.box(r.x, r.y, r.w, r.h, 26, on ? '#404E64' : COL.panel, '#404E64', 3);
     P.text('按住', r.x + r.w / 2, r.y + r.h * 0.3, 22, on ? '#CFE0F5' : COL.sub, 'center');
-    P.text(peekName[dir], r.x + r.w / 2, r.y + r.h * 0.66, 36, on ? '#FFFFFF' : '#2F4B6E', 'center', true);
+    P.text(peekName[dir], r.x + r.w / 2, r.y + r.h * 0.66, 36, on ? '#FFFFFF' : '#404E64', 'center', true);
   });
   const t = L.toggle;
   const label = { phone: '切回工作', toKeyboard: '收手机中…', keyboard: '继续摸鱼', toPhone: '掏手机中…' }[g.hands];
@@ -540,7 +542,7 @@ function drawFalseAlarm(P, g, view) {
   const m = M.e2, h = 600, w = h * m.w / m.h;
   const bottom = view.y + view.h;
   P.image(m.src, view.x + view.w - w + 10, bottom - h, w, h);
-  P.box(40, bottom - 510, 300, 90, 24, '#FFFFFF', COL.outline, 3);
+  P.box(40, bottom - 510, 300, 90, 24, COL.panel, COL.outline, 3);
   P.poly([[330, bottom - 482], [372, bottom - 490], [330, bottom - 454]], '#FFFFFF');
   P.text('哟，真努力！', 190, bottom - 465, 36, COL.ink, 'center', true);
   P.setAlpha(1);
@@ -552,7 +554,7 @@ function drawCutscene(P, d) {
   P.rect(0, 0, d.W, d.H, 'rgba(25,25,30,0.75)');
   P.translate(tx, blockTop(d));
   if (!P.image(M.e5.src, 75, 300, 600, 600)) P.box(75, 300, 600, 600, 28, '#E9E4D8');
-  P.box(95, 318, 560, 96, 24, '#FFFFFF', COL.outline, 3);
+  P.box(95, 318, 560, 96, 24, COL.panel, COL.outline, 3);
   P.text('IT：老板，有人流量爆了。', 375, 366, 32, COL.ink, 'center', true);
   P.text('老板要过来了！', 375, 960, 36, '#FCD9A8', 'center', true);
   P.translate(tx, 0);
@@ -581,7 +583,7 @@ export function drawCaught(P, app, g, d) {
   const byHR = g.caught.by === 'hr';
   const line = byHR ? '小王，方便来 HR 这边聊聊吗？' : '小王，来我办公室一下。';
   if (!P.image(M[byHR ? 'e4' : 'e1'].src, 0, 0, W, W)) P.box(0, 0, W, W, 0, '#555');
-  P.box(50, 34, 650, 104, 28, '#FFFFFF', COL.outline, 3);
+  P.box(50, 34, 650, 104, 28, COL.panel, COL.outline, 3);
   P.text(line, 375, 86, byHR ? 34 : 40, COL.ink, 'center', true);
   P.text('复盘：被抓时大家在哪', 375, 786, 28, '#FFFFFF', 'center', true);
   drawMap(P, 164, 810, 0.65, g.caught.snap, null);
@@ -589,8 +591,8 @@ export function drawCaught(P, app, g, d) {
     button(P, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, '“我刚在查资料”  复活一次', { fill: COL.amber, size: 32 });
     P.text('正式版这里看激励视频', 375, 1198, 20, '#C9C4B8', 'center');
   }
-  button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, '认栽，重来', { fill: '#FFFFFF', color: COL.ink, size: 30 });
-  button(P, app, 'menu', { x: 390, y: 1222, w: 300, h: 88 }, '回日历', { fill: '#FFFFFF', color: COL.ink, size: 30 });
+  button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, '认栽，重来', { fill: COL.panel, color: COL.ink, size: 30 });
+  button(P, app, 'menu', { x: 390, y: 1222, w: 300, h: 88 }, '回日历', { fill: COL.panel, color: COL.ink, size: 30 });
   P.translate(tx, 0);
 }
 
@@ -605,8 +607,8 @@ export function drawCover(P, app, d, time) {
     P.text('带薪摸鱼', 375 + o[0], tY + o[1], 110, '#FFFFFF', 'center', true));
   P.text('带薪摸鱼', 375, tY, 110, COL.ink, 'center', true);
   const by = d.H - d.safeBottom - 164;
-  P.setAlpha(0.6 + 0.4 * pulse(time, 4));
-  P.box(175, by, 400, 92, 46, 'rgba(255,255,255,0.92)', COL.outline, 3);
+  P.box(175, by + 5, 400, 92, 20, COL.outline);
+  P.box(175, by, 400, 92, 20, COL.panel, COL.outline, 3);
   P.text('点击开始上班', 375, by + 46, 36, COL.ink, 'center', true);
   P.setAlpha(1);
   P.translate(0, 0);
@@ -625,7 +627,12 @@ export function drawMenu(P, app, save, d) {
     const c = i % 3, r = Math.floor(i / 3);
     const rect = { x: 45 + c * 230, y: 400 + r * 250, w: 200, h: 220 };
     const open = dd.idx >= 0 && dd.idx < save.unlocked;
-    P.box(rect.x, rect.y, rect.w, rect.h, 26, open ? '#FFFFFF' : '#E6E1D5', open ? COL.ink : COL.line, open ? 3 : 2);
+    P.box(rect.x + 2, rect.y + 5, rect.w, rect.h, 12, COL.line);
+    P.box(rect.x, rect.y, rect.w, rect.h, 12, open ? COL.panel : '#E9DDCD', open ? COL.ink : COL.line, open ? 3 : 2);
+    for (const offset of [42, 158]) {
+      P.box(rect.x + offset - 5, rect.y - 9, 10, 23, 5, COL.sub);
+    }
+    P.line(rect.x + 15, rect.y + 109, rect.x + rect.w - 15, rect.y + 109, COL.line, 2);
     P.text(dd.name, rect.x + rect.w / 2, rect.y + 70, 44, open ? COL.ink : COL.faint, 'center', true);
     if (dd.idx < 0) P.text('敬请期待', rect.x + rect.w / 2, rect.y + 150, 24, COL.faint, 'center');
     else if (!open) P.text('未解锁', rect.x + rect.w / 2, rect.y + 150, 26, COL.faint, 'center');
@@ -636,8 +643,8 @@ export function drawMenu(P, app, save, d) {
       app.buttons.push({ id: 'day:' + dd.idx, rect: { x: rect.x + P.tx, y: rect.y + P.ty, w: rect.w, h: rect.h } });
     }
   });
-  button(P, app, 'vibrate', { x: 60, y: 940, w: 300, h: 90 }, '震动：' + (save.vibrate ? '开' : '关'), { fill: '#FFFFFF', color: COL.ink, size: 30, stroke: COL.line });
-  button(P, app, 'reset', { x: 390, y: 940, w: 300, h: 90 }, '清空存档', { fill: '#FFFFFF', color: COL.ink, size: 30, stroke: COL.line });
+  button(P, app, 'vibrate', { x: 60, y: 940, w: 300, h: 90 }, '震动：' + (save.vibrate ? '开' : '关'), { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
+  button(P, app, 'reset', { x: 390, y: 940, w: 300, h: 90 }, '清空存档', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
   P.lines('低头摸鱼时看不见周围，抬头看周围时没在摸鱼。\n有人走到你桌前那一刻，手里不能拿着手机。\n\n真有人过来：切到别的应用，游戏会自动暂停', 375, 1170, 26, COL.sub, 'center');
   P.translate(0, 0);
 }
@@ -646,7 +653,7 @@ export function drawMenu(P, app, save, d) {
 export function drawIntro(P, app, lv, activity, d) {
   fullRect(P, d, COL.bg);
   P.translate(d.ox, blockTop(d));
-  button(P, app, 'menu', { x: 30, y: 36, w: 130, h: 70 }, '返回', { fill: '#FFFFFF', color: COL.ink, size: 28, stroke: COL.line });
+  button(P, app, 'menu', { x: 30, y: 36, w: 130, h: 70 }, '返回', { fill: COL.panel, color: COL.ink, size: 28, stroke: COL.line });
   P.text(lv.name, 375, 190, 76, COL.ink, 'center', true);
   P.text('今日目标：摸鱼值 ' + lv.target, 375, 272, 34, COL.teal, 'center', true);
   drawMap(P, 50, 320, 1, {
@@ -663,7 +670,7 @@ export function drawIntro(P, app, lv, activity, d) {
       const a = ACTIVITIES[id];
       const r = { x: 60 + i * (cw + 20), y: 920, w: cw, h: 130 };
       const on = activity === id;
-      P.box(r.x, r.y, r.w, r.h, 24, on ? '#E1F5EE' : '#FFFFFF', on ? COL.teal : COL.line, on ? 4 : 2);
+      P.box(r.x, r.y, r.w, r.h, 24, on ? '#E1F5EE' : COL.panel, on ? COL.teal : COL.line, on ? 4 : 2);
       P.text(a.name, r.x + r.w / 2, r.y + 45, n > 2 ? 30 : 34, on ? COL.teal : COL.ink, 'center', true);
       P.text(a.desc, r.x + r.w / 2, r.y + 95, n > 2 ? 17 : 20, COL.sub, 'center');
       app.buttons.push({ id: 'act:' + id, rect: { x: r.x + P.tx, y: r.y + P.ty, w: r.w, h: r.h } });
@@ -696,13 +703,13 @@ export function drawResult(P, app, info, save, d) {
 
   if (info.hasNext) {
     button(P, app, 'next', { x: 60, y: 1010, w: 630, h: 110 }, '下一天', { fill: COL.teal, size: 42 });
-    button(P, app, 'retry', { x: 60, y: 1140, w: 300, h: 90 }, '再来一次', { fill: '#FFFFFF', color: COL.ink, size: 30, stroke: COL.line });
+    button(P, app, 'retry', { x: 60, y: 1140, w: 300, h: 90 }, '再来一次', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
     button(P, app, 'copy', { x: 255, y: 1248, w: 240, h: 64 }, '复制战绩', { fill: 'rgba(0,0,0,0)', color: COL.sub, size: 26 });
   } else {
     button(P, app, 'retry', { x: 60, y: 1010, w: 630, h: 110 }, '再来一次', { fill: COL.teal, size: 42 });
-    button(P, app, 'copy', { x: 60, y: 1140, w: 300, h: 90 }, '复制战绩', { fill: '#FFFFFF', color: COL.ink, size: 30, stroke: COL.line });
+    button(P, app, 'copy', { x: 60, y: 1140, w: 300, h: 90 }, '复制战绩', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
   }
-  button(P, app, 'menu', { x: 390, y: 1140, w: 300, h: 90 }, '回日历', { fill: '#FFFFFF', color: COL.ink, size: 30, stroke: COL.line });
+  button(P, app, 'menu', { x: 390, y: 1140, w: 300, h: 90 }, '回日历', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
   P.translate(0, 0);
 }
 
@@ -714,7 +721,7 @@ export function drawPause(P, app, d) {
   P.box(115, 430, 520, 440, 30, '#FFFFFF');
   P.text('已暂停', 375, 500, 48, COL.ink, 'center', true);
   button(P, app, 'resume', { x: 165, y: 560, w: 420, h: 100 }, '继续', { fill: COL.teal, size: 38 });
-  button(P, app, 'quit', { x: 165, y: 690, w: 420, h: 100 }, '回日历', { fill: '#FFFFFF', color: COL.ink, size: 34, stroke: COL.line });
+  button(P, app, 'quit', { x: 165, y: 690, w: 420, h: 100 }, '回日历', { fill: COL.panel, color: COL.ink, size: 34, stroke: COL.line });
   P.text('切到别的应用时游戏会自动暂停', 375, 830, 22, COL.sub, 'center');
   P.translate(0, 0);
 }

@@ -1,8 +1,7 @@
-// 带薪摸鱼 原型 —— 数值配置（对应设计文档第 3–5 节）
+// 带薪摸鱼 —— 数值配置（对应设计文档第 3–5 节）
 // 改数值只改这里，不要写死在逻辑里。
-window.MY = window.MY || {};
 
-MY.CONFIG = {
+export const CONFIG = {
   W: 750,                 // 设计分辨率
   H: 1334,
   DAY_SECONDS: 120,       // 现实 120 秒 = 游戏内 14:00–18:00
@@ -31,7 +30,7 @@ MY.CONFIG = {
   IT_CUTSCENE: 1.4,       // IT 打电话的过场画面（这段时间世界暂停，不吃玩家的反应时间）
 };
 
-MY.ACTIVITIES = {
+export const ACTIVITIES = {
   video: {
     id: 'video', name: '刷短视频', input: 'swipe', hint: '上滑手机屏幕，刷下一条',
     freshTime: 3, freshRate: 1.0, staleRate: 0.3,
@@ -53,7 +52,7 @@ MY.ACTIVITIES = {
 };
 
 // 短视频内容（P1 的占位）
-MY.VIDEOS = [
+export const VIDEOS = [
   { title: '橘猫把杯子\n推下桌', color: '#F2B880' },
   { title: '一碗冒热气\n的面', color: '#F5D27A' },
   { title: '戴墨镜的\n柴犬', color: '#A8D5BA' },
@@ -62,7 +61,7 @@ MY.VIDEOS = [
   { title: '切彩色肥皂', color: '#9FD3E6' },
 ];
 
-MY.LEVELS = [
+export const LEVELS = [
   {
     // stars：一星（过关线）/ 二星 / 三星。按模拟定的：反应 0.5–0.8 秒、会看情况的玩家约 95 分
     day: 1, name: '周一', stars: [50, 70, 88],
@@ -138,7 +137,7 @@ MY.LEVELS = [
   },
 ];
 
-MY.LEVELS.forEach(lv => { lv.target = lv.stars[0]; });
+LEVELS.forEach(lv => { lv.target = lv.stars[0]; });
 
 // 菜单里显示但还没做的天
-MY.FUTURE_DAYS = [];
+export const FUTURE_DAYS = [];

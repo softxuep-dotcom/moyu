@@ -1,10 +1,9 @@
 // 规则测试：周四到周六的教学流程、开会、IT 过场、HR 抓人与复活、打小游戏、HR 不投影。
-// 用法：node tools/test_rules.js .
-const fs = require('fs'), path = require('path');
-global.window = global;
-eval(fs.readFileSync(path.join(process.argv[2], 'js/config.js'), 'utf8'));
-eval(fs.readFileSync(path.join(process.argv[2], 'js/game.js'), 'utf8'));
-const G = MY.Game, DT = 1 / 60;
+// 用法：node tools/test_rules.mjs .
+import { Game as G } from '../src/logic/game.js';
+import { CONFIG as C, LEVELS } from '../src/logic/config.js';
+const MY = { LEVELS, CONFIG: C };
+const DT = 1 / 60;
 let fails = 0;
 const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + name + (info ? '  ' + info : '')); if (!cond) fails++; };
 

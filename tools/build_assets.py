@@ -1,4 +1,4 @@
-"""把 art/ 里 ChatGPT 出的原图处理成游戏用的素材，输出到 assets/，并生成 assets/manifest.js。
+"""把 art/ 里 ChatGPT 出的原图处理成游戏用的素材，输出到 public/assets/，并生成 src/assets-manifest.json。
 
 用法：在项目根目录运行  python tools/build_assets.py
 换图时只改下面 SOURCES 里的文件名，再跑一遍。
@@ -11,7 +11,8 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ART = os.path.join(ROOT, "art")
-OUT = os.path.join(ROOT, "assets")
+OUT = os.path.join(ROOT, "public", "assets")
+MANIFEST = os.path.join(ROOT, "src", "assets-manifest.json")
 
 # 主画面区域的宽高比（设计分辨率 750×860）
 VIEW_ASPECT = 750 / 860
@@ -306,10 +307,9 @@ def main():
     s2 = load("s2", "RGB")
     m["s2"] = {"src": save_jpg(s2, "s2.jpg"), "w": s2.width, "h": s2.height}
 
-    with open(os.path.join(OUT, "manifest.js"), "w", encoding="utf8") as f:
-        f.write("// 由 tools/build_assets.py 生成，不要手改\nwindow.MY = window.MY || {};\nMY.ART_MANIFEST = ")
+    # 由本脚本生成，不要手改。图片路径相对网页根目录（Vite 会把 public/ 原样拷进产物）
+    with open(MANIFEST, "w", encoding="utf8") as f:
         json.dump(m, f, ensure_ascii=False, indent=1)
-        f.write(";\n")
 
     total = 0
     for x in sorted(os.listdir(OUT)):

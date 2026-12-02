@@ -1,12 +1,10 @@
 // 平衡模拟：用带反应时间的机器人（naive 一见预兆就切 / smart 先看再切 / pro 先切再看）各打 60 局，输出被抓数和摸鱼值分布。
-// 用法：node tools/sim_balance.js . [反应秒数=0.6] [关卡下标 0-5，逗号分隔] [策略，逗号分隔]
+// 用法：node tools/sim_balance.mjs . [反应秒数=0.6] [关卡下标 0-5，逗号分隔] [策略，逗号分隔]
 // 周一到周六的策略模拟（带人类反应时间）
-const fs = require('fs'), path = require('path');
-const root = process.argv[2];
-global.window = global;
-eval(fs.readFileSync(path.join(root, 'js/config.js'), 'utf8'));
-eval(fs.readFileSync(path.join(root, 'js/game.js'), 'utf8'));
-const G = MY.Game, C = MY.CONFIG, DT = 1 / 60;
+import { Game as G } from '../src/logic/game.js';
+import { CONFIG as C, LEVELS } from '../src/logic/config.js';
+const MY = { LEVELS, CONFIG: C };
+const DT = 1 / 60;
 
 // naive：一见阴影/反光就切工作，不看是谁；不管卷王咳嗽和 Wi-Fi，只在卷王起身时切
 // smart：阴影先看前方、反光先看身后，确认是老板/HR 才切；卷王咳嗽演 3 秒；Wi-Fi 变红演到变绿

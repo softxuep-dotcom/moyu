@@ -1,6 +1,4 @@
-// 由 tools/build_assets.py 生成，不要手改
-window.MY = window.MY || {};
-MY.ART_MANIFEST = {
+{
  "b1": {
   "src": "assets/b1.jpg",
   "w": 1094,
@@ -290,4 +288,4 @@ MY.ART_MANIFEST = {
   "w": 1402,
   "h": 1122
  }
-};
+}

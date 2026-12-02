@@ -22,7 +22,7 @@
   let save = loadSave();
 
   const app = {
-    screen: 'menu',        // menu | intro | play | result
+    screen: 'cover',       // cover | menu | intro | play | result
     levelIndex: 0, activity: null, game: null, seed: null,
     overlay: null,         // null | pause | hidden | countdown | bosskey
     countdown: 0,
@@ -144,6 +144,7 @@
     if (id.indexOf('day:') === 0) { goIntro(+id.slice(4)); return; }
     if (id.indexOf('act:') === 0) { app.activity = id.slice(4); return; }
     switch (id) {
+      case 'cover': goMenu(); break;
       case 'start': startPlay(); break;
       case 'menu': case 'quit': goMenu(); break;
       case 'pause': if (app.screen === 'play' && !app.overlay && app.game.state === 'play') pauseGame(); break;
@@ -325,6 +326,7 @@
     app.buttons = [];
     if (app.overlay === 'bosskey') { R.drawBossKey(ctx); return; }
     switch (app.screen) {
+      case 'cover': R.drawCover(ctx, app, app.time); break;
       case 'menu': R.drawMenu(ctx, app, save); break;
       case 'intro': R.drawIntro(ctx, app, MY.LEVELS[app.levelIndex], app.activity); break;
       case 'play':

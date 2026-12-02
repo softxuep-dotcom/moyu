@@ -59,6 +59,50 @@
     panel: '#FFFFFF', skin: '#F6D3B3', hair: '#4A3F35', outline: '#3A3A3A',
   };
 
+  // ---------- 美术图（assets/manifest.js 由 tools/build_assets.py 生成；没有图的地方用占位图） ----------
+  const ART = (function () {
+    const M = MY.ART_MANIFEST || null;
+    const cache = {};
+    function img(src) {
+      if (!src) return null;
+      let im = cache[src];
+      if (!im) {
+        im = new Image();
+        im.onload = () => { im._ok = true; };
+        im.src = src;
+        cache[src] = im;
+      }
+      return im._ok ? im : null;
+    }
+    if (M) {
+      ['b1', 'b1_hand', 'b2', 'b2_open', 'e1', 'e2', 'e3', 'e7', 's3'].forEach(k => M[k] && img(M[k].src));
+      (M.videos || []).forEach(img);
+      Object.keys(M.sprites || {}).forEach(n => M.sprites[n].forEach(s => img(s.src)));
+    }
+    return {
+      M,
+      get(key) { return M && M[key] ? img(M[key].src) : null; },
+      video(i) { return M && M.videos && M.videos.length ? img(M.videos[i % M.videos.length]) : null; },
+      sprite(name, i) {
+        const meta = M && M.sprites && M.sprites[name] && M.sprites[name][i];
+        const im = meta ? img(meta.src) : null;
+        return im ? { im, meta } : null;
+      },
+    };
+  })();
+
+  // 按脚底位置画角色：(cx, feet) 是脚底中点，h 是这个角色站直时的高度
+  function drawSprite(ctx, sp, cx, feet, h) {
+    const dh = h * sp.meta.rel, dw = dh * sp.meta.w / sp.meta.h;
+    ctx.drawImage(sp.im, cx - dw / 2, feet - dh, dw, dh);
+  }
+  // 按"盖满"方式把图画进矩形（多出来的部分居中裁掉）
+  function drawImgCover(ctx, im, r) {
+    const s = Math.max(r.w / im.width, r.h / im.height);
+    const sw = r.w / s, sh = r.h / s;
+    ctx.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, r.x, r.y, r.w, r.h);
+  }
+
   // ---------- 基础 ----------
   function font(px, bold) { return (bold ? '600 ' : '400 ') + px + 'px ' + FONT; }
   function rr(ctx, x, y, w, h, r, keepPath) {
@@ -116,7 +160,7 @@
   // ---------- 布局 ----------
   function playLayout(lv) {
     const L = {
-      view: VIEW, phone: PHONE,
+      view: VIEW, phone: hasPhoneArt() ? artScreenRect() : PHONE,
       pause: { x: 650, y: 18, w: 82, h: 74 },
       peeks: {},
       toggle: { x: 60, y: 1172, w: 630, h: 120 },
@@ -225,7 +269,53 @@
     box(ctx, 600, 170, 70, 80, 10, '#F4F1EA', '#9CA3AF', 2);                         // 马克杯
   }
 
+  // 正式图（B1 桌面 + B1-手）里手机屏幕在主画面上的位置
+  function artScreenRect() {
+    const M = ART.M, s = VIEW.w / M.b1_hand.w, sc = M.b1_hand.screen;
+    return { x: VIEW.x + sc.x * s, y: VIEW.y + sc.y * s, w: sc.w * s, h: sc.h * s };
+  }
+  function hasPhoneArt() { return !!(ART.get('b1') && ART.get('b1_hand')); }
+
+  // 手机屏幕里的内容（短视频 P1 / 小说页）和"精彩度"提示
+  function drawScreenContent(ctx, g, r) {
+    const fresh = Math.max(0, g.act.freshTime - (g.t - g.lastInput)) / g.act.freshTime;
+    if (g.act.id === 'video') {
+      const im = ART.video(g.contentIndex);
+      if (im) drawImgCover(ctx, im, r);
+      else {
+        const v = MY.VIDEOS[g.contentIndex % MY.VIDEOS.length];
+        ctx.fillStyle = v.color; ctx.fillRect(r.x, r.y, r.w, r.h);
+        lines(ctx, v.title, r.x + r.w / 2, r.y + r.h * 0.45, 30, COL.ink, 'center', true);
+      }
+    } else {
+      ctx.fillStyle = '#FBF7EE'; ctx.fillRect(r.x, r.y, r.w, r.h);
+      text(ctx, '第 ' + g.page + ' 页', r.x + r.w / 2, r.y + 40, 22, COL.sub, 'center', true);
+      const n = Math.floor((r.h - 150) / 30);
+      for (let i = 0; i < n; i++) {
+        const lw = (r.w - 50) * (0.55 + 0.45 * Math.abs(Math.sin((g.page * 13 + i) * 1.7)));
+        ctx.fillStyle = '#D8D0BE'; ctx.fillRect(r.x + 25, r.y + 75 + i * 30, lw, 10);
+      }
+    }
+    const pw = Math.min(250, r.w - 30), px = r.x + (r.w - pw) / 2, py = r.y + r.h - 72;
+    box(ctx, px, py, pw, 54, 14, 'rgba(40,35,32,0.75)');
+    text(ctx, fresh > 0 ? '+' + g.act.freshRate.toFixed(1) + ' / 秒' : (g.act.id === 'video' ? '看完了 · 上滑' : '看完了 · 点击翻页'),
+      r.x + r.w / 2, py + 22, 22, fresh > 0 ? '#FFFFFF' : '#FCD9A8', 'center', true);
+    if (fresh > 0) box(ctx, px + 12, py + 41, (pw - 24) * fresh, 6, 3, COL.teal);
+  }
+
+  function drawArtPhone(ctx, g, off, withBg) {
+    if (withBg) ctx.drawImage(ART.get('b1'), VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+    const r = artScreenRect();
+    r.y += off;
+    ctx.save();
+    rr(ctx, r.x + 2, r.y + 2, r.w - 4, r.h - 4, 22); ctx.clip();
+    drawScreenContent(ctx, g, r);
+    ctx.restore();
+    ctx.drawImage(ART.get('b1_hand'), VIEW.x, VIEW.y + off, VIEW.w, VIEW.h); // 手和手机壳盖在屏幕内容上
+  }
+
   function drawPhone(ctx, g, off, withBg, time) {
+    if (hasPhoneArt()) return drawArtPhone(ctx, g, off, withBg);
     if (reference.complete && reference.naturalWidth) return drawIllustratedPhone(ctx,g,off,withBg);
     if (withBg) { drawDeskBg(ctx); tag(ctx, 'B1 摸鱼视角', 16, VIEW.y + 16); }
     const p = { x: PHONE.x, y: PHONE.y + off, w: PHONE.w, h: PHONE.h };
@@ -325,7 +415,48 @@
     box(ctx, x + w * 0.3, y - h * 0.9, w * 0.4, h * 0.85, 4, '#5B5F66');
   }
 
+  // 正式图（B2）里各站位：[脚底 x, 脚底 y, 站直时身高]，单位是主画面坐标
+  // 门口按门框高度定，近处的人站在显示器上沿前面一点
+  const ARTPOS = {
+    boss: { 1: [277, 628, 200], 2: [335, 700, 320], 3: [300, 860, 540], 4: [375, 1190, 900] },
+    cleaner: { 1: [481, 628, 200], 2: [425, 700, 320], 3: [470, 860, 540] },
+    juan: { near: [385, 860, 540], far: [380, 700, 320], door: [277, 628, 200] },
+  };
+  // 每个状态用设定图里的哪个姿势
+  function artPose(w) {
+    if (w.kind === 'boss') return w.phase === 'return' ? 4 : w.node === 4 ? 2 : w.node === 1 ? 1 : 0;
+    return w.phase === 'return' ? 3 : w.node === 3 ? 1 : 0;
+  }
+
+  function drawFrontArt(ctx, g) {
+    const M = ART.M, b2 = ART.get('b2'), b2o = ART.get('b2_open');
+    const s = VIEW.w / M.b2.w;
+    ctx.drawImage(b2, VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+    // 只把开门图里门的那一块贴上来，拼出只开左门 / 只开右门 / 都开
+    const patch = r => ctx.drawImage(b2o, r.x, r.y, r.w, r.h, VIEW.x + r.x * s, VIEW.y + r.y * s, r.w * s, r.h * s);
+    if (b2o && g.boss.node >= 1) patch(M.b2.doorL);
+    if (b2o && g.cleaner && g.cleaner.node >= 1) patch(M.b2.doorR);
+
+    const list = [];
+    for (const w of g.walkers) {
+      const p = w.node > 0 && ARTPOS[w.kind][w.node];
+      if (p) list.push({ kind: w.kind, x: p[0], y: p[1], h: p[2], pose: artPose(w), back: w.phase === 'return' });
+    }
+    const jn = MY.Game.juanNode(g.juan);
+    if (jn) { const p = ARTPOS.juan[jn]; list.push({ kind: 'juan', x: p[0], y: p[1], h: p[2] }); }
+    list.sort((a, b) => a.y - b.y).forEach(p => {
+      const sp = p.kind !== 'juan' && ART.sprite(p.kind, p.pose);
+      if (sp) drawSprite(ctx, sp, p.x, p.y, p.h);
+      else person(ctx, p.x, p.y, p.h / 340, p.kind, { back: p.kind === 'juan' || p.back, label: { boss: '老板', cleaner: '保洁阿姨', juan: '卷王' }[p.kind] });
+    });
+
+    // 显示器那一条重新盖上：站到桌前的人，下半身在显示器后面
+    const my = M.b2.monitorTop;
+    ctx.drawImage(b2, 0, my, M.b2.w, M.b2.h - my, VIEW.x, VIEW.y + my * s, VIEW.w, (M.b2.h - my) * s);
+  }
+
   function drawFront(ctx, g) {
+    if (ART.get('b2')) return drawFrontArt(ctx, g);
     ctx.fillStyle = '#E2DDD3'; ctx.fillRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
     ctx.fillStyle = '#F5F3EE'; ctx.fillRect(0, 150, 750, 110);
     box(ctx, 270, 180, 210, 18, 9, '#FFFBEA'); box(ctx, 300, 225, 150, 12, 6, '#FFFBEA');
@@ -393,9 +524,26 @@
   }
 
   // ---------- 周边预兆 ----------
-  function drawPeripheral(ctx, g) {
+  // 人影投在 B1 的桌面上（像定调效果图那样）。老板和阿姨的影子完全一样
+  function drawDeskShadow(ctx, lvl) {
+    const deskBottom = VIEW.y + ART.M.b1.deskBottom * VIEW.w / ART.M.b1.w;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(VIEW.x, VIEW.y, VIEW.w, deskBottom - VIEW.y); ctx.clip();
+    // 三层由大到小叠出柔和的边
+    [[1.12, 0.35], [1.05, 0.35], [1, 0.45]].forEach(([k, a]) => {
+      ctx.fillStyle = 'rgba(70,40,15,' + (lvl * a * 1.6) + ')';
+      ctx.beginPath(); ctx.ellipse(375, VIEW.y + 120, 86 * k, 96 * k, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(375, deskBottom + 10, 255 * k, 140 * k, 0, Math.PI, 0); ctx.fill();
+      ctx.fillRect(375 - 62 * k, VIEW.y + 190, 124 * k, deskBottom - VIEW.y - 190);
+    });
+    ctx.restore();
+  }
+
+  function drawPeripheral(ctx, g, onDesk) {
     const lvl = MY.Game.shadowLevel(g);
-    if (lvl > 0) {
+    if (lvl > 0 && onDesk) {
+      drawDeskShadow(ctx, lvl);
+    } else if (lvl > 0) {
       const grd = ctx.createLinearGradient(0, VIEW.y, 0, VIEW.y + 320);
       grd.addColorStop(0, 'rgba(20,22,30,' + lvl + ')');
       grd.addColorStop(1, 'rgba(20,22,30,0)');
@@ -489,7 +637,7 @@
         if (g.hands === 'toKeyboard') drawPhone(ctx, g, p * 900, false, time);
         if (g.hands === 'toPhone') drawPhone(ctx, g, (1 - p) * 900, false, time);
       }
-      drawPeripheral(ctx, g);
+      drawPeripheral(ctx, g, g.hands === 'phone' && hasPhoneArt());
     }
     if (g.falseAlarmT > 0) drawFalseAlarm(ctx, g);
     ctx.restore();
@@ -596,6 +744,17 @@
   function drawFalseAlarm(ctx, g) {
     const a = Math.min(1, g.falseAlarmT * 3);
     ctx.globalAlpha = a;
+    const e2 = ART.get('e2');
+    if (e2) {
+      // E2：阿姨从右下角探出来竖大拇指
+      const M = ART.M.e2, h = 600, w = h * M.w / M.h;
+      ctx.drawImage(e2, VIEW.x + VIEW.w - w + 10, VIEW.y + VIEW.h - h, w, h);
+      box(ctx, 40, 500, 300, 90, 24, '#FFFFFF', COL.outline, 3);
+      poly(ctx, [[330, 528], [372, 520], [330, 556]], '#FFFFFF');
+      text(ctx, '哟，真努力！', 190, 545, 36, COL.ink, 'center', true);
+      ctx.globalAlpha = 1;
+      return;
+    }
     person(ctx, 640, 1010, 1.35, 'cleaner', { cart: false, mouth: 'smile' });
     box(ctx, 250, 470, 320, 90, 24, '#FFFFFF', COL.outline, 3);
     text(ctx, '哟，真努力！', 410, 515, 36, COL.ink, 'center', true);
@@ -619,6 +778,22 @@
   // ---------- 被抓（E1） ----------
   function drawCaught(ctx, app, g) {
     ctx.fillStyle = 'rgba(25,25,30,0.82)'; ctx.fillRect(0, 0, W, H);
+    const e1 = ART.get('e1');
+    if (e1) {
+      // E1 占上半屏，最上面那条留白放台词
+      ctx.drawImage(e1, 0, 0, W, W);
+      box(ctx, 50, 34, 650, 104, 28, '#FFFFFF', COL.outline, 3);
+      text(ctx, '小王，来我办公室一下。', 375, 86, 40, COL.ink, 'center', true);
+      text(ctx, '复盘：被抓时大家在哪', 375, 786, 28, '#FFFFFF', 'center', true);
+      drawMap(ctx, 164, 810, 0.65, g.caught.snap, null);
+      if (!g.reviveUsed) {
+        button(ctx, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, '“我刚在查资料”  复活一次', { fill: COL.amber, size: 32 });
+        text(ctx, '正式版这里看激励视频', 375, 1198, 20, '#C9C4B8', 'center');
+      }
+      button(ctx, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, '认栽，重来', { fill: '#FFFFFF', color: COL.ink, size: 30 });
+      button(ctx, app, 'menu', { x: 390, y: 1222, w: 300, h: 88 }, '回日历', { fill: '#FFFFFF', color: COL.ink, size: 30 });
+      return;
+    }
     ctx.save();
     rr(ctx, 0, 0, W, 660, 0); ctx.clip();
     person(ctx, 375, 1010, 2.3, 'boss', { mouth: 'smirk', brow: true });
@@ -641,7 +816,7 @@
   function drawMenu(ctx, app, save) {
     ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
     text(ctx, '带薪摸鱼', 375, 190, 92, COL.ink, 'center', true);
-    text(ctx, '占位图原型 · 第一周', 375, 275, 30, COL.sub, 'center');
+    text(ctx, ART.M ? '原型 · 第一周' : '占位图原型 · 第一周', 375, 275, 30, COL.sub, 'center');
     text(ctx, '摸鱼币 ' + save.coins, 375, 335, 30, COL.amber, 'center', true);
     const days = MY.LEVELS.map((lv, i) => ({ name: lv.name, idx: i })).concat(MY.FUTURE_DAYS.map(n => ({ name: n, idx: -1 })));
     days.forEach((d, i) => {
@@ -692,15 +867,23 @@
     ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
     const win = info.result === 'win';
     text(ctx, win ? '下班！' : '认真工作了一下午，血亏', 375, 120, win ? 80 : 48, win ? COL.teal : COL.coral, 'center', true);
-    box(ctx, 75, 180, 600, 300, 24, '#E9E4D8', COL.line, 2);
-    if (win) {
-      circle(ctx, 560, 260, 46, '#F6B26B');
-      person(ctx, 300, 470, 0.85, 'player', { mouth: 'smile' });
+    const ill = ART.get(win ? 'e3' : 'e7');
+    if (ill) {
+      ctx.save(); rr(ctx, 75, 180, 600, 300, 24); ctx.clip();
+      ctx.drawImage(ill, 75, 180, 600, 300);
+      ctx.restore();
+      box(ctx, 75, 180, 600, 300, 24, null, COL.line, 2);
     } else {
-      person(ctx, 280, 470, 0.85, 'player', { mouth: 'flat' });
-      person(ctx, 470, 470, 0.85, 'boss', { mouth: 'smile' });
+      box(ctx, 75, 180, 600, 300, 24, '#E9E4D8', COL.line, 2);
+      if (win) {
+        circle(ctx, 560, 260, 46, '#F6B26B');
+        person(ctx, 300, 470, 0.85, 'player', { mouth: 'smile' });
+      } else {
+        person(ctx, 280, 470, 0.85, 'player', { mouth: 'flat' });
+        person(ctx, 470, 470, 0.85, 'boss', { mouth: 'smile' });
+      }
+      tag(ctx, win ? 'E3 下班过关' : 'E7 认真工作了一下午', 90, 194);
     }
-    tag(ctx, win ? 'E3 下班过关' : 'E7 认真工作了一下午', 90, 194);
     const st = info.stars;
     [0, 1, 2].forEach(i => text(ctx, i < st ? '★' : '☆', 285 + i * 90, 555, 72, i < st ? COL.amber : COL.faint, 'center'));
     text(ctx, '摸鱼值 ' + Math.floor(info.moyu) + ' / 目标 ' + info.target, 375, 635, 32, COL.ink, 'center', true);
@@ -748,7 +931,26 @@
     text(ctx, '双指轻点 / 按 B 返回', 375, H - 70, 18, '#D1D5DB', 'center');
   }
 
+  // ---------- 封面（S3） ----------
+  function drawCover(ctx, app, time) {
+    ctx.fillStyle = COL.bg; ctx.fillRect(0, 0, W, H);
+    const s3 = ART.get('s3');
+    if (s3) ctx.drawImage(s3, 0, 0, W, H);
+    ctx.save();
+    ctx.font = font(110, true); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round'; ctx.lineWidth = 16; ctx.strokeStyle = '#FFFFFF';
+    ctx.strokeText('带薪摸鱼', 375, 200);
+    ctx.fillStyle = COL.ink; ctx.fillText('带薪摸鱼', 375, 200);
+    ctx.restore();
+    ctx.globalAlpha = 0.6 + 0.4 * pulse(time, 4);
+    box(ctx, 175, 1170, 400, 92, 46, 'rgba(255,255,255,0.92)', COL.outline, 3);
+    text(ctx, '点击开始上班', 375, 1216, 36, COL.ink, 'center', true);
+    ctx.globalAlpha = 1;
+    app.buttons.push({ id: 'cover', rect: { x: 0, y: 0, w: W, h: H } });
+  }
+
   MY.Render = {
+    drawCover,
     playLayout, drawPlay, drawCaught, drawMenu, drawIntro, drawResult, drawPause, drawCountdown, drawBossKey,
     VIEW, PHONE,
   };

@@ -45,21 +45,26 @@
       handsT: 0, handsDur: 0,
       peek: null,           // null | front | side
       lastInput: -99, contentIndex: 0, page: 1,
-      walkers: [], boss: null, cleaner: null, juan: null,
+      holding: false,       // 打小游戏：是否按住了手机屏幕
+      walkers: [], boss: null, cleaner: null, juan: null, hr: null,
+      traffic: 0,           // IT 流量值 0–100（周五起）
+      cutscene: null,       // 过场画面 { kind, t }：这段时间世界暂停
       tut: null, tutEnabled: !!opts.tutorial, hint: null,
       events: [], toasts: [],
       falseAlarmT: 0,
       lastToKeyboardStart: -99,
       reviveUsed: false,
       caught: null,
-      stats: { closeCalls: 0, falseAlarms: 0, inputs: 0, peeks: 0 },
+      stats: { closeCalls: 0, falseAlarms: 0, inputs: 0, peeks: 0, itCalls: 0, reports: 0 },
     };
     g.boss = makeWalker('boss', lv.boss);
     g.walkers.push(g.boss);
     if (lv.cleaner) { g.cleaner = makeWalker('cleaner', lv.cleaner); g.walkers.push(g.cleaner); }
+    // HR 和老板一样走 4 站：0 门外 · 1 后门口 · 2 过道中间 · 3 你身后不远 · 4 站在你身后检查
+    if (lv.hr) { g.hr = makeWalker('hr', lv.hr); g.walkers.push(g.hr); }
     if (lv.juan) g.juan = { cfg: lv.juan, s: 0, state: 'seat', t: 0 }; // seat | report | away
     if (g.tutEnabled) {
-      const first = { 1: 'wait-boss', 2: 'wait-cleaner', 3: 'wait-juan' }[lv.day];
+      const first = { 1: 'wait-boss', 2: 'wait-cleaner', 3: 'wait-juan', 4: 'wait-hr', 5: 'wait-wifi' }[lv.day];
       if (first) g.tut = { day: lv.day, step: first };
     }
     return g;
@@ -71,11 +76,19 @@
     if (node === 3) {
       // 公平底线。被卷王叫出来的那一趟走得急，底线更短（玩家已经被卷王起身预警过）
       if (w.kind === 'boss') t = Math.max(t, w.urgent ? C.URGENT_NEAR_MIN : w.cfg.nearMin);
+      if (w.kind === 'hr') t = Math.max(t, w.cfg.nearMin);
       if (w.kind === 'cleaner') t = Math.max(t, w.cfg.mop);    // 阿姨在近处拖地
     }
     return Math.max(0.3, t);
   }
   function returnStep(w) { return w.cfg.step * C.RETURN_STEP_MULT; }
+  function inspects(w) { return w.kind === 'boss' || w.kind === 'hr'; }
+
+  // 周五 15:00–16:00 老板开会，不出门（被叫也要等散会）
+  function inMeeting(g) {
+    const m = g.lv.boss.meeting;
+    return !!(m && g.t >= m[0] && g.t < m[1]);
+  }
 
   function updateWalker(g, w, dt) {
     if (w.phase === 'inspect' && !(g.hands === 'keyboard')) { catchPlayer(g, w.kind); return; }
@@ -84,6 +97,10 @@
 
     switch (w.phase) {
       case 'home':
+        if (w.kind === 'boss' && inMeeting(g)) {
+          w.wait = w.cfg.meeting[1] - g.t + 2 + g.rand() * 3;
+          break;
+        }
         if (w.pendingUrgent) { w.urgent = true; w.pendingUrgent = false; }
         w.tripUrgent = w.urgent;
         w.phase = 'out'; w.node = 1;
@@ -99,11 +116,12 @@
         if (w.node < 3) {
           w.node += 1;
           w.wait = stepTime(g, w, w.node);
-          if (w.node === 3) g.events.push({ type: 'near', who: w.kind });
-        } else if (w.kind === 'boss') {
+          // HR 从身后来，不震动（她唯一的预兆是手机屏幕上的反光）
+          if (w.node === 3 && w.kind !== 'hr') g.events.push({ type: 'near', who: w.kind });
+        } else if (inspects(w)) {
           w.node = 4; w.phase = 'inspect';
           w.wait = w.urgent ? C.URGENT_INSPECT_TIME : C.INSPECT_TIME;
-          bossArrives(g);
+          arrives(g, w);
         } else {
           w.phase = 'return'; w.wait = returnStep(w);
         }
@@ -111,7 +129,7 @@
 
       case 'inspect':
         w.phase = 'return'; w.node = 3; w.wait = returnStep(w);
-        toast(g, '老板满意地走了');
+        toast(g, w.kind === 'hr' ? 'HR 微笑着走了' : '老板满意地走了');
         break;
 
       case 'return':
@@ -132,8 +150,8 @@
     }
   }
 
-  function bossArrives(g) {
-    if (g.hands !== 'keyboard') { catchPlayer(g, 'boss'); return; }
+  function arrives(g, w) {
+    if (g.hands !== 'keyboard') { catchPlayer(g, w.kind); return; }
     const settledAt = g.lastToKeyboardStart + g.act.retract;
     if (g.t - settledAt < C.CLOSE_CALL_WINDOW) {
       g.stats.closeCalls++;
@@ -153,6 +171,7 @@
       lv: g.lv,
       boss: { node: g.boss.node, phase: g.boss.phase },
       cleaner: g.cleaner ? { node: g.cleaner.node, phase: g.cleaner.phase } : null,
+      hr: g.hr ? { node: g.hr.node, phase: g.hr.phase } : null,
       juan: g.juan ? { state: g.juan.state, t: g.juan.t, walk: g.juan.cfg.walk, s: g.juan.s } : null,
     };
   }
@@ -166,7 +185,7 @@
 
   function summonBoss(g) {
     const b = g.boss;
-    toast(g, '老板气冲冲地出来了！', 2.2);
+    toast(g, inMeeting(g) ? '老板散会就过来！' : '老板气冲冲地出来了！', 2.2);
     // 被告过状，老板今天剩下的时间都盯着你：出门间隔变短
     b.watchMult = C.WATCH_INTERVAL_MULT;
     if (b.phase === 'home') { b.pendingUrgent = true; b.wait = 0; }
@@ -182,7 +201,7 @@
       else j.s += j.cfg.up * g.act.suspicionMult * dt;
       j.s = Math.max(0, Math.min(100, j.s));
       if (j.s >= 100) {
-        j.state = 'report'; j.t = 0;
+        j.state = 'report'; j.t = 0; g.stats.reports++;
         g.events.push({ type: 'near', who: 'juan' });
         toast(g, '卷王起身去找老板了！', 2.2);
       }
@@ -192,18 +211,48 @@
     }
   }
 
+  // ---------- IT 流量（周五起） ----------
+  function usingPhone(g) {
+    if (g.hands !== 'phone' || g.peek) return false;
+    return g.act.input === 'hold' ? g.holding : true;
+  }
+  function updateIT(g, dt) {
+    if (!g.lv.it) return;
+    if (usingPhone(g)) g.traffic += g.act.traffic * dt;
+    else g.traffic -= g.lv.it.down * dt;
+    g.traffic = Math.max(0, Math.min(100, g.traffic));
+    if (g.traffic >= 100) {
+      g.traffic = 0;
+      g.stats.itCalls++;
+      g.cutscene = { kind: 'it', t: C.IT_CUTSCENE };
+      g.holding = false;
+      summonBoss(g);
+    }
+  }
+
   // ---------- 周边预兆 ----------
   // 每多一个人，影子更深一层：老板没法躲在阿姨的影子后面溜过来
   function shadowLevel(g) {
     let s = 0;
     for (const w of g.walkers) {
+      if (w.kind === 'hr') continue;   // HR 在身后，不会在桌上投影
       if (w.node === 3) s += C.NEAR_SHADOW;
       if (w.node === 4) s += C.DESK_SHADOW;
     }
     if (juanNode(g.juan) === 'near') s += C.NEAR_SHADOW;
     return Math.min(C.MAX_SHADOW, s);
   }
+  // HR 走到身后时，手机屏幕上的反光人影（只在看手机时看得到）
+  function reflectLevel(g) {
+    const h = g.hr;
+    if (!h) return 0;
+    return h.node === 4 ? C.REFLECT_DESK : h.node === 3 ? C.REFLECT_NEAR : 0;
+  }
   function coughing(g) { return !!(g.juan && g.juan.state === 'seat' && g.juan.s >= C.COUGH_AT); }
+  function wifiLevel(g) {
+    if (!g.lv.it) return -1;
+    return g.traffic >= C.WIFI_DANGER ? 2 : g.traffic >= C.WIFI_WARN ? 1 : 0;
+  }
 
   // ---------- 教学 ----------
   function updateTutorial(g) {
@@ -264,6 +313,34 @@
             toast(g, '切回工作演一会儿，怀疑就会下降', 3);
           } else g.hint = { text: '他的怀疑满了就会去找老板告状。\n切回工作演一会儿，怀疑就会下降', target: null };
           break;
+
+        // 周四：HR 从身后来
+        case '4:wait-hr':
+          if (g.hr.phase === 'out' && g.hr.node === 3 && g.boss.phase === 'home') { tu.step = 'peek'; g.frozen = true; }
+          break;
+        case '4:peek':
+          if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
+          else if (g.peek === 'back') tu.step = 'switch';
+          else g.hint = { text: '手机屏幕上有个反光的人影！\n按住「看身后」', target: 'back' };
+          break;
+        case '4:switch':
+          if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
+          else if (g.peek !== 'back') tu.step = 'peek';
+          else g.hint = { text: '是 HR，她要走到你身后检查！\n手指滑到「切回工作」再松手', target: 'toggle' };
+          break;
+        case '4:wait':
+          if (g.hr.phase === 'home') g.tut = null;
+          else if (g.hands === 'keyboard') g.hint = { text: '她只会留下反光，不会有影子。\n等她检查完离开…', target: null };
+          break;
+
+        // 周五：IT 流量
+        case '5:wait-wifi':
+          if (g.traffic >= C.WIFI_WARN && g.boss.phase === 'home') { tu.step = 'act'; g.frozen = true; }
+          break;
+        case '5:act':
+          if (handsSafe(g)) { g.tut = null; g.frozen = false; toast(g, '不摸鱼的时候，流量会慢慢降下来', 3); }
+          else g.hint = { text: '右上角的 Wi-Fi 变黄了：流量太大，IT 快发现了！\n先切回工作，流量会慢慢降下来', target: 'toggle' };
+          break;
       }
     }
     // 通用：第一次操作手机的提示
@@ -283,12 +360,19 @@
     for (const t of g.toasts) t.t -= dt;
     g.toasts = g.toasts.filter(t => t.t > 0);
     if (g.falseAlarmT > 0) g.falseAlarmT -= dt;
+    if (g.cutscene) {
+      g.cutscene.t -= dt;
+      if (g.cutscene.t <= 0) g.cutscene = null;
+      return;
+    }
     if (g.frozen) return;
 
     g.t += dt;
     if (g.hands === 'phone' && !g.peek) {
-      const fresh = (g.t - g.lastInput) < g.act.freshTime;
-      g.moyu += (fresh ? g.act.freshRate : g.act.staleRate) * dt;
+      let rate;
+      if (g.act.input === 'hold') rate = g.holding ? g.act.freshRate : g.act.staleRate;
+      else rate = (g.t - g.lastInput) < g.act.freshTime ? g.act.freshRate : g.act.staleRate;
+      g.moyu += rate * dt;
       g.moyuSeconds += dt;
     }
     for (const w of g.walkers) {
@@ -296,6 +380,7 @@
       if (g.state !== 'play') return;
     }
     updateJuan(g, dt);
+    updateIT(g, dt);
     if (g.t >= C.DAY_SECONDS) finish(g);
   }
 
@@ -317,9 +402,10 @@
     if (g.hands === 'phone') {
       g.hands = 'toKeyboard'; g.handsDur = g.handsT = g.act.retract;
       g.lastToKeyboardStart = g.t;
+      g.holding = false;
       // 被保洁阿姨吓到了
       const c = g.cleaner;
-      if (c && c.node === 3 && g.boss.node <= 1 && !juanNode(g.juan)) {
+      if (c && c.node === 3 && g.boss.node <= 1 && !juanNode(g.juan) && !(g.hr && g.hr.node >= 3)) {
         g.falseAlarmT = 1.8; g.stats.falseAlarms++;
       }
     } else if (g.hands === 'keyboard') {
@@ -331,13 +417,24 @@
     if (g.state !== 'play' || g.lv.peeks.indexOf(dir) < 0) return;
     if (g.peek !== dir) g.stats.peeks++;
     g.peek = dir;
+    g.holding = false;
   }
   function endPeek(g, dir) {
     if (!dir || g.peek === dir) g.peek = null;
   }
 
+  // kind：swipe（上滑）| tap（点击）| holdStart / holdEnd（按住 / 松开，打小游戏用）
   function phoneInput(g, kind) {
+    if (kind === 'holdEnd') { g.holding = false; return true; }
     if (g.state !== 'play' || g.hands !== 'phone' || g.peek) return false;
+    if (g.act.input === 'hold') {
+      if (kind !== 'holdStart') return false;
+      g.holding = true;
+      g.lastInput = g.t;
+      g.stats.inputs++;
+      g.contentIndex++;
+      return true;
+    }
     const ok = g.act.input === 'swipe' ? kind === 'swipe' : (kind === 'tap' || kind === 'swipe');
     if (!ok) return false;
     g.lastInput = g.t;
@@ -350,16 +447,18 @@
   function revive(g) {
     if (g.state !== 'caught' || g.reviveUsed) return false;
     g.reviveUsed = true;
+    const by = g.caught && g.caught.by;
     g.state = 'play'; g.caught = null;
-    g.hands = 'keyboard'; g.handsT = 0;
-    const b = g.boss;
-    b.phase = 'return'; b.node = 3; b.wait = returnStep(b);
-    toast(g, '"我刚在查资料。" 老板将信将疑地走了', 2.4);
+    g.hands = 'keyboard'; g.handsT = 0; g.holding = false;
+    // 抓你的那个人（老板或 HR）转身离开
+    const w = g.walkers.find(x => x.kind === by) || g.boss;
+    w.phase = 'return'; w.node = 3; w.wait = returnStep(w);
+    toast(g, w.kind === 'hr' ? '"我刚在查资料。" HR 意味深长地走了' : '"我刚在查资料。" 老板将信将疑地走了', 2.4);
     return true;
   }
 
   MY.Game = {
     create, update, toggleHands, startPeek, endPeek, phoneInput, revive,
-    shadowLevel, coughing, juanNode, stars, handsSafe,
+    shadowLevel, reflectLevel, coughing, wifiLevel, inMeeting, juanNode, stars, handsSafe,
   };
 })();

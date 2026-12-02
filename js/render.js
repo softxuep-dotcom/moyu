@@ -75,14 +75,19 @@
       return im._ok ? im : null;
     }
     if (M) {
-      ['b1', 'b1_hand', 'b2', 'b2_open', 'e1', 'e2', 'e3', 'e7', 's3'].forEach(k => M[k] && img(M[k].src));
+      ['b1', 'b1_hand', 'b2', 'b2_open', 'b3', 'b4', 'b4_open', 'b4_face', 'e1', 'e2', 'e3', 'e4', 'e5', 'e7', 's3']
+        .forEach(k => M[k] && img(M[k].src));
       (M.videos || []).forEach(img);
+      (M.games || []).forEach(img);
       Object.keys(M.sprites || {}).forEach(n => M.sprites[n].forEach(s => img(s.src)));
+      if (M.b3) Object.keys(M.b3.patches).forEach(k => img(M.b3.patches[k].src));
     }
     return {
       M,
       get(key) { return M && M[key] ? img(M[key].src) : null; },
+      patch(key, name) { const p = M && M[key] && M[key].patches && M[key].patches[name]; return p ? img(p.src) : null; },
       video(i) { return M && M.videos && M.videos.length ? img(M.videos[i % M.videos.length]) : null; },
+      game(i) { return M && M.games && M.games.length ? img(M.games[i % M.games.length]) : null; },
       sprite(name, i) {
         const meta = M && M.sprites && M.sprites[name] && M.sprites[name][i];
         const im = meta ? img(meta.src) : null;
@@ -278,6 +283,7 @@
 
   // 手机屏幕里的内容（短视频 P1 / 小说页）和"精彩度"提示
   function drawScreenContent(ctx, g, r) {
+    if (g.act.input === 'hold') { drawGameScreen(ctx, g, r); drawReflection(ctx, g, r); return; }
     const fresh = Math.max(0, g.act.freshTime - (g.t - g.lastInput)) / g.act.freshTime;
     if (g.act.id === 'video') {
       const im = ART.video(g.contentIndex);
@@ -301,6 +307,38 @@
     text(ctx, fresh > 0 ? '+' + g.act.freshRate.toFixed(1) + ' / 秒' : (g.act.id === 'video' ? '看完了 · 上滑' : '看完了 · 点击翻页'),
       r.x + r.w / 2, py + 22, 22, fresh > 0 ? '#FFFFFF' : '#FCD9A8', 'center', true);
     if (fresh > 0) box(ctx, px + 12, py + 41, (pw - 24) * fresh, 6, 3, COL.teal);
+    drawReflection(ctx, g, r);
+  }
+
+  // 打小游戏（P2）：按住时画面在三个小游戏之间轮换，松手就暗下来
+  function drawGameScreen(ctx, g, r) {
+    const idx = g.holding ? Math.floor(g.t / 2) : g.contentIndex;
+    const im = ART.game(idx);
+    if (im) drawImgCover(ctx, im, r);
+    else {
+      ctx.fillStyle = ['#1B1F3B', '#2A1B3D', '#3B82C4'][idx % 3]; ctx.fillRect(r.x, r.y, r.w, r.h);
+      lines(ctx, ['打砖块', '宝石消除', '跑酷'][idx % 3], r.x + r.w / 2, r.y + r.h * 0.45, 30, '#FFFFFF', 'center', true);
+    }
+    if (!g.holding) { ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(r.x, r.y, r.w, r.h); }
+    const pw = Math.min(250, r.w - 30), px = r.x + (r.w - pw) / 2, py = r.y + r.h - 72;
+    box(ctx, px, py, pw, 54, 14, 'rgba(40,35,32,0.75)');
+    text(ctx, g.holding ? '+' + g.act.freshRate.toFixed(1) + ' / 秒' : '按住屏幕玩', r.x + r.w / 2, py + 27, 22,
+      g.holding ? '#FFFFFF' : '#FCD9A8', 'center', true);
+  }
+
+  // HR 走到身后时，手机屏幕上映出一个模糊的人影（屏幕反光）
+  function drawReflection(ctx, g, r) {
+    const lvl = MY.Game.reflectLevel(g);
+    if (lvl <= 0) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(20,22,30,' + lvl + ')';
+    const cx = r.x + r.w * 0.62, cy = r.y + r.h * 0.3;
+    ctx.beginPath(); ctx.ellipse(cx, cy, r.w * 0.17, r.w * 0.2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(cx, cy + r.w * 0.55, r.w * 0.4, r.w * 0.33, 0, Math.PI, 0); ctx.fill();
+    // 一道斜的高光，看起来像玻璃反光
+    ctx.fillStyle = 'rgba(255,255,255,' + (lvl * 0.5) + ')';
+    poly(ctx, [[r.x + r.w * 0.15, r.y], [r.x + r.w * 0.35, r.y], [r.x + r.w * 0.05, r.y + r.h * 0.6], [r.x - r.w * 0.15, r.y + r.h * 0.6]], ctx.fillStyle);
+    ctx.restore();
   }
 
   function drawArtPhone(ctx, g, off, withBg) {
@@ -434,7 +472,7 @@
     ctx.drawImage(b2, VIEW.x, VIEW.y, VIEW.w, VIEW.h);
     // 只把开门图里门的那一块贴上来，拼出只开左门 / 只开右门 / 都开
     const patch = r => ctx.drawImage(b2o, r.x, r.y, r.w, r.h, VIEW.x + r.x * s, VIEW.y + r.y * s, r.w * s, r.h * s);
-    if (b2o && g.boss.node >= 1) patch(M.b2.doorL);
+    if (b2o && (g.boss.node >= 1 || MY.Game.juanNode(g.juan) === 'door')) patch(M.b2.doorL);
     if (b2o && g.cleaner && g.cleaner.node >= 1) patch(M.b2.doorR);
 
     const list = [];
@@ -443,9 +481,10 @@
       if (p) list.push({ kind: w.kind, x: p[0], y: p[1], h: p[2], pose: artPose(w), back: w.phase === 'return' });
     }
     const jn = MY.Game.juanNode(g.juan);
-    if (jn) { const p = ARTPOS.juan[jn]; list.push({ kind: 'juan', x: p[0], y: p[1], h: p[2] }); }
+    // 卷王去告状：一路背对镜头走向老板办公室（R4 姿势 2）
+    if (jn) { const p = ARTPOS.juan[jn]; list.push({ kind: 'juan', x: p[0], y: p[1], h: p[2], pose: 1, back: true }); }
     list.sort((a, b) => a.y - b.y).forEach(p => {
-      const sp = p.kind !== 'juan' && ART.sprite(p.kind, p.pose);
+      const sp = ART.sprite(p.kind, p.pose);
       if (sp) drawSprite(ctx, sp, p.x, p.y, p.h);
       else person(ctx, p.x, p.y, p.h / 340, p.kind, { back: p.kind === 'juan' || p.back, label: { boss: '老板', cleaner: '保洁阿姨', juan: '卷王' }[p.kind] });
     });
@@ -491,7 +530,79 @@
   }
 
   // ---------- 看旁边（B3） ----------
+  // ---------- 看身后（B4）：手机前置摄像头 ----------
+  // HR 站位：[脚底 x, 脚底 y, 站直时身高]。门口按后门门框高度定，越近越大
+  const BACKPOS = { 1: [504, 655, 205], 2: [520, 745, 340], 3: [548, 872, 540], 4: [500, 1030, 760] };
+  function hrPose(w) { return w.phase === 'return' ? 3 : w.node === 4 ? 2 : w.node === 1 ? 0 : 1; }
+
+  function drawCameraFrame(ctx) {
+    // 四角压暗 + 圆角边框，像手机前置摄像头的取景画面
+    const grd = ctx.createRadialGradient(375, VIEW.y + VIEW.h / 2, 260, 375, VIEW.y + VIEW.h / 2, 620);
+    grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(0,0,0,0.45)');
+    ctx.fillStyle = grd; ctx.fillRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+    box(ctx, VIEW.x + 14, VIEW.y + 14, VIEW.w - 28, VIEW.h - 28, 36, null, 'rgba(255,255,255,0.7)', 3);
+    circle(ctx, 52, VIEW.y + 50, 9, '#E24B4A');
+    text(ctx, '前置摄像头', 70, VIEW.y + 51, 20, '#FFFFFF', 'left', true);
+  }
+
+  function drawBackArt(ctx, g) {
+    const M = ART.M, s = VIEW.w / M.b4.w;
+    ctx.drawImage(ART.get('b4'), VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+    const b4o = ART.get('b4_open'), d = M.b4.door;
+    if (b4o && g.hr && g.hr.node >= 1) ctx.drawImage(b4o, d.x, d.y, d.w, d.h, VIEW.x + d.x * s, VIEW.y + d.y * s, d.w * s, d.h * s);
+    const w = g.hr;
+    if (w && w.node > 0) {
+      const p = BACKPOS[w.node], sp = ART.sprite('hr', hrPose(w));
+      if (sp) drawSprite(ctx, sp, p[0], p[1], p[2]);
+    }
+    const face = ART.get('b4_face');
+    if (face) ctx.drawImage(face, VIEW.x, VIEW.y, VIEW.w, VIEW.h); // 小王的脸在最前面，挡住身后的 HR
+    drawCameraFrame(ctx);
+  }
+
+  function drawBack(ctx, g) {
+    if (ART.get('b4')) return drawBackArt(ctx, g);
+    // 占位：过道 + 后门 + 小王的脸
+    ctx.fillStyle = '#E2DDD3'; ctx.fillRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+    poly(ctx, [[440, 650], [570, 650], [750, 1010], [250, 1010]], '#E8E0CE');
+    door(ctx, 450, 420, 110, 230, '#C9A27E', !!(g.hr && g.hr.node >= 1), '后门');
+    const w = g.hr;
+    if (w && w.node > 0) {
+      const p = BACKPOS[w.node];
+      person(ctx, p[0], Math.min(p[1], 1000), p[2] / 340, 'boss', { back: w.phase === 'return', label: 'HR' });
+    }
+    person(ctx, 150, 1200, 1.6, 'player', { look: 1 });
+    drawCameraFrame(ctx);
+    tag(ctx, 'B4 看身后', 16, VIEW.y + 80);
+  }
+
+  // 正式图（B3）：B3-1 是底图，怀疑阶段变了就只把卷王那一块换掉
+  function drawSideArt(ctx, g) {
+    const M = ART.M.b3, s = VIEW.w / M.w;
+    ctx.drawImage(ART.get('b3'), VIEW.x, VIEW.y, VIEW.w, VIEW.h);
+    const j = g.juan;
+    let state = 'focus', label = '专心工作';
+    if (!j || j.state !== 'seat') { state = 'empty'; label = '卷王去找老板了！'; }
+    else if (j.s >= C.COUGH_AT) { state = 'phone'; label = '准备告状'; }
+    else if (j.s >= C.SIDE_LOOK_AT) { state = 'look'; label = '斜眼看你'; }
+    const p = M.patches[state];
+    const im = p && ART.patch('b3', state);
+    if (im) ctx.drawImage(im, VIEW.x + p.x * s, VIEW.y + p.y * s, p.w * s, p.h * s);
+    // 状态标签和怀疑条放在隔板上
+    const top = VIEW.y + M.partitionTop * s;
+    ctx.font = font(28, true);
+    const tw = ctx.measureText(label).width + 40;
+    box(ctx, 375 - tw / 2, top + 10, tw, 50, 25, '#FFFFFF', COL.outline, 2);
+    text(ctx, label, 375, top + 35, 28, COL.ink, 'center', true);
+    if (j && j.state === 'seat') {
+      text(ctx, '卷王怀疑', 40, top + 92, 22, '#FFFFFF', 'left', true);
+      box(ctx, 150, top + 80, 560, 24, 12, 'rgba(255,255,255,0.6)');
+      if (j.s > 0) box(ctx, 150, top + 80, Math.max(24, 560 * j.s / 100), 24, 12, j.s >= C.COUGH_AT ? COL.coral : COL.amber);
+    }
+  }
+
   function drawSide(ctx, g) {
+    if (ART.get('b3')) return drawSideArt(ctx, g);
     ctx.fillStyle = '#ECE7DC'; ctx.fillRect(VIEW.x, VIEW.y, VIEW.w, VIEW.h);
     box(ctx, 60, 210, 280, 230, 10, '#CFE3F1', '#B9C4CC', 4);
     ctx.strokeStyle = '#B9C4CC'; ctx.lineWidth = 4;
@@ -567,18 +678,21 @@
     near: [235, 160, 180, 80, '走廊（近）'],
     desk: [235, 300, 180, 80, '你的工位'],
     juan: [450, 300, 180, 80, '卷王'],
+    back: [20, 300, 180, 80, '后门'],
   };
   // 方框上半放名字，下半放角色圆点
   const MAPTOK = {
     boss: { 0: [110, 74], 1: [196, 74], 2: [290, 74], 3: [290, 214], 4: [290, 354] },
     cleaner: { 0: [540, 74], 1: [454, 74], 2: [360, 74], 3: [360, 214] },
     juan: { seat: [540, 354], near: [325, 214], far: [325, 74], door: [196, 46], away: [60, 74] },
+    hr: { 0: [110, 354], 1: [192, 354], 2: [218, 354], 3: [252, 370], 4: [262, 336] },
     you: [370, 354],
   };
   const ROUTES = {
     boss: [[200, 60, 235, 60], [325, 100, 325, 160], [325, 240, 325, 300]],
     cleaner: [[450, 60, 415, 60], [325, 100, 325, 160]],
     juan: [[450, 330, 415, 220], [325, 160, 325, 100], [235, 60, 200, 60]],
+    hr: [[200, 340, 235, 340]],
   };
 
   // d: { lv, boss:{node}, cleaner:{node}|null, juan:{state,t,walk}|null }
@@ -586,17 +700,18 @@
     ctx.save();
     ctx.translate(ox, oy); ctx.scale(sc, sc);
     box(ctx, 0, 0, 650, 400, 20, '#FFFFFF', COL.line, 2);
-    const has = { office: 1, far: 1, near: 1, desk: 1, pantry: !!d.lv.cleaner, juan: !!d.lv.juan };
+    const has = { office: 1, far: 1, near: 1, desk: 1, pantry: !!d.lv.cleaner, juan: !!d.lv.juan, back: !!d.lv.hr };
     Object.keys(MAPBOX).forEach(k => {
       if (!has[k]) return;
       const b = MAPBOX[k];
-      const hot = k === 'desk' ? '#E1F5EE' : (k === 'office' || k === 'juan') ? '#FAECE7' : '#F1EFE8';
+      const hot = k === 'desk' ? '#E1F5EE' : (k === 'office' || k === 'juan' || k === 'back') ? '#FAECE7' : '#F1EFE8';
       box(ctx, b[0], b[1], b[2], b[3], 12, hot, COL.line, 1.5);
       text(ctx, b[4], b[0] + b[2] / 2, b[1] + 22, 22, COL.ink, 'center', true);
     });
     ctx.strokeStyle = '#A8A398'; ctx.lineWidth = 3;
     const arrows = [[200, 60, 233, 60], [325, 100, 325, 158], [325, 240, 325, 298]];
     if (has.pantry) arrows.push([450, 60, 417, 60]);
+    if (has.back) arrows.push([200, 340, 233, 340]);
     arrows.forEach(a => { ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[2], a[3]); ctx.stroke(); });
     if (highlight && ROUTES[highlight]) {
       ctx.strokeStyle = COL.amber; ctx.lineWidth = 9; ctx.lineCap = 'round';
@@ -615,6 +730,7 @@
       const jn = d.juan.state === 'report' ? (d.juan.t / d.juan.walk < 1 / 3 ? 'near' : d.juan.t / d.juan.walk < 2 / 3 ? 'far' : 'door') : d.juan.state === 'away' ? 'away' : 'seat';
       tok(MAPTOK.juan[jn], COL.purple, '卷');
     }
+    if (d.hr) tok(MAPTOK.hr[d.hr.node] || MAPTOK.hr[0], '#4A4E69', 'HR');
     tok(MAPTOK.boss[d.boss.node] || MAPTOK.boss[0], COL.coral, '老');
     ctx.restore();
   }
@@ -629,6 +745,7 @@
     rr(ctx, VIEW.x, VIEW.y, VIEW.w, VIEW.h, 0); ctx.clip();
     if (g.peek === 'front') drawFront(ctx, g);
     else if (g.peek === 'side') drawSide(ctx, g);
+    else if (g.peek === 'back') drawBack(ctx, g);
     else {
       if (g.hands === 'phone') drawPhone(ctx, g, 0, true, time);
       else {
@@ -646,7 +763,25 @@
     drawControls(ctx, app, g, L, time);
     drawToasts(ctx, g);
     drawHint(ctx, g, L, time);
+    if (g.cutscene) drawCutscene(ctx, g);
     if (app.debug) drawDebug(ctx, g);
+  }
+
+  // E5：IT 给老板看流量图的过场（这段时间游戏暂停）
+  function drawCutscene(ctx, g) {
+    ctx.fillStyle = 'rgba(25,25,30,0.75)'; ctx.fillRect(0, 0, W, H);
+    const e5 = ART.get('e5');
+    if (e5) {
+      ctx.save(); rr(ctx, 75, 300, 600, 600, 28); ctx.clip();
+      ctx.drawImage(e5, 75, 300, 600, 600);
+      ctx.restore();
+    } else {
+      box(ctx, 75, 300, 600, 600, 28, '#E9E4D8');
+      tag(ctx, 'E5 IT 向老板告状', 90, 314);
+    }
+    box(ctx, 95, 318, 560, 96, 24, '#FFFFFF', COL.outline, 3);
+    lines(ctx, 'IT：老板，有人流量爆了。', 375, 366, 32, COL.ink, 'center', true);
+    text(ctx, '老板要过来了！', 375, 960, 36, '#FCD9A8', 'center', true);
   }
 
   function drawHUD(ctx, app, g, L) {
@@ -654,7 +789,20 @@
     const mins = C.START_MINUTES + Math.floor(g.t / C.DAY_SECONDS * C.GAME_MINUTES);
     const hh = Math.floor(mins / 60), mm = mins % 60;
     text(ctx, g.lv.name + '  ' + hh + ':' + String(mm).padStart(2, '0'), 40, 55, 36, COL.ink, 'left', true);
-    text(ctx, '下班 18:00', 330, 57, 24, COL.sub, 'left');
+    if (MY.Game.inMeeting(g)) {
+      box(ctx, 318, 36, 150, 42, 21, '#FAEEDA', COL.amber, 2);
+      text(ctx, '老板开会中', 393, 57, 22, '#854F0B', 'center', true);
+    } else text(ctx, '下班 18:00', 330, 57, 24, COL.sub, 'left');
+    // 流量（周五起）：Wi-Fi 图标绿 → 黄 → 红
+    const wl = MY.Game.wifiLevel(g);
+    if (wl >= 0) {
+      const wc = ['#1D9E75', COL.amber, '#E24B4A'][wl];
+      ctx.save(); ctx.strokeStyle = wc; ctx.lineWidth = 5; ctx.lineCap = 'round';
+      [30, 20, 10].forEach(r => { ctx.beginPath(); ctx.arc(600, 72, r, Math.PI * 1.25, Math.PI * 1.75); ctx.stroke(); });
+      ctx.restore();
+      circle(ctx, 600, 70, 4, wc);
+      if (wl === 2) text(ctx, '!', 626, 50, 26, '#E24B4A', 'center', true);
+    }
     box(ctx, L.pause.x, L.pause.y, L.pause.w, L.pause.h, 18, '#E6E1D5');
     box(ctx, L.pause.x + 27, L.pause.y + 20, 10, 34, 3, COL.ink);
     box(ctx, L.pause.x + 45, L.pause.y + 20, 10, 34, 3, COL.ink);
@@ -778,12 +926,14 @@
   // ---------- 被抓（E1） ----------
   function drawCaught(ctx, app, g) {
     ctx.fillStyle = 'rgba(25,25,30,0.82)'; ctx.fillRect(0, 0, W, H);
-    const e1 = ART.get('e1');
+    const byHR = g.caught.by === 'hr';
+    const line = byHR ? '小王，方便来 HR 这边聊聊吗？' : '小王，来我办公室一下。';
+    const e1 = ART.get(byHR ? 'e4' : 'e1');
     if (e1) {
-      // E1 占上半屏，最上面那条留白放台词
+      // E1 / E4 占上半屏，最上面那条留白放台词
       ctx.drawImage(e1, 0, 0, W, W);
       box(ctx, 50, 34, 650, 104, 28, '#FFFFFF', COL.outline, 3);
-      text(ctx, '小王，来我办公室一下。', 375, 86, 40, COL.ink, 'center', true);
+      text(ctx, line, 375, 86, byHR ? 34 : 40, COL.ink, 'center', true);
       text(ctx, '复盘：被抓时大家在哪', 375, 786, 28, '#FFFFFF', 'center', true);
       drawMap(ctx, 164, 810, 0.65, g.caught.snap, null);
       if (!g.reviveUsed) {
@@ -800,8 +950,8 @@
     ctx.restore();
     ctx.fillStyle = '#4A4E57'; ctx.fillRect(0, 600, 750, 70);
     box(ctx, 60, 120, 630, 110, 28, '#FFFFFF', COL.outline, 3);
-    text(ctx, '小王，来我办公室一下。', 375, 175, 40, COL.ink, 'center', true);
-    tag(ctx, 'E1 被老板抓到', 16, 20);
+    text(ctx, line, 375, 175, byHR ? 34 : 40, COL.ink, 'center', true);
+    tag(ctx, byHR ? 'E4 被 HR 抓到' : 'E1 被老板抓到', 16, 20);
     text(ctx, '复盘：被抓时大家在哪', 375, 712, 28, '#FFFFFF', 'center', true);
     drawMap(ctx, 148, 740, 0.7, g.caught.snap, null);
     if (!g.reviveUsed) {
@@ -845,17 +995,24 @@
     button(ctx, app, 'menu', { x: 30, y: 36, w: 130, h: 70 }, '返回', { fill: '#FFFFFF', color: COL.ink, size: 28, stroke: COL.line });
     text(ctx, lv.name, 375, 190, 76, COL.ink, 'center', true);
     text(ctx, '今日目标：摸鱼值 ' + lv.target, 375, 272, 34, COL.teal, 'center', true);
-    drawMap(ctx, 50, 320, 1, { lv, boss: { node: 0 }, cleaner: lv.cleaner ? { node: 0 } : null, juan: lv.juan ? { state: 'seat' } : null }, lv.newRoute);
-    lines(ctx, lv.intro, 375, 800, 28, COL.ink, 'center');
+    drawMap(ctx, 50, 320, 1, {
+      lv, boss: { node: 0 }, cleaner: lv.cleaner ? { node: 0 } : null,
+      hr: lv.hr ? { node: 0 } : null, juan: lv.juan ? { state: 'seat' } : null,
+    }, lv.newRoute);
+    // 说明文字太长时自动缩小字号，不超出屏幕
+    ctx.font = font(28);
+    const widest = Math.max.apply(null, lv.intro.split('\n').map(l => ctx.measureText(l).width));
+    lines(ctx, lv.intro, 375, 800, Math.min(28, Math.floor(28 * 680 / widest)), COL.ink, 'center');
     if (lv.activities.length > 1) {
       text(ctx, '今天怎么摸鱼？', 375, 890, 28, COL.sub, 'center');
+      const n = lv.activities.length, cw = (630 - 20 * (n - 1)) / n;
       lv.activities.forEach((id, i) => {
         const a = MY.ACTIVITIES[id];
-        const r = { x: 60 + i * 325, y: 920, w: 305, h: 130 };
+        const r = { x: 60 + i * (cw + 20), y: 920, w: cw, h: 130 };
         const on = activity === id;
         box(ctx, r.x, r.y, r.w, r.h, 24, on ? '#E1F5EE' : '#FFFFFF', on ? COL.teal : COL.line, on ? 4 : 2);
-        text(ctx, a.name, r.x + r.w / 2, r.y + 45, 34, on ? COL.teal : COL.ink, 'center', true);
-        text(ctx, a.desc, r.x + r.w / 2, r.y + 95, 20, COL.sub, 'center');
+        text(ctx, a.name, r.x + r.w / 2, r.y + 45, n > 2 ? 30 : 34, on ? COL.teal : COL.ink, 'center', true);
+        text(ctx, a.desc, r.x + r.w / 2, r.y + 95, n > 2 ? 17 : 20, COL.sub, 'center');
         app.buttons.push({ id: 'act:' + id, rect: r });
       });
     }

@@ -208,7 +208,11 @@
         if (inRect(ptr, L.peeks[dir])) { G.startPeek(g, dir); ptr.role = 'peek:' + dir; return; }
       }
       if (inRect(ptr, L.toggle)) { G.toggleHands(g); ptr.role = 'toggle'; return; }
-      if (inRect(ptr, L.view)) { ptr.role = 'phone'; return; }
+      if (inRect(ptr, L.view)) {
+        ptr.role = 'phone';
+        if (g.act.input === 'hold') G.phoneInput(g, 'holdStart'); // 打小游戏：按住就开始
+        return;
+      }
       return;
     }
     const id = hitButton(ptr);
@@ -219,6 +223,7 @@
     const g = app.game;
     app.pressedId = null;
     if (!ptr.role || ptr.role === 'none') return;
+    if (ptr.role === 'phone' && g && g.act.input === 'hold') { G.phoneInput(g, 'holdEnd'); return; }
     if (ptr.role.indexOf('peek:') === 0) {
       if (g) {
         G.endPeek(g, ptr.role.slice(5));
@@ -246,7 +251,8 @@
   }
 
   // ---------- 键盘（电脑上调试用） ----------
-  const KEY_PEEK = { ArrowUp: 'front', KeyW: 'front', ArrowRight: 'side', KeyD: 'side' };
+  const KEY_PEEK = { ArrowUp: 'front', KeyW: 'front', ArrowRight: 'side', KeyD: 'side', ArrowLeft: 'back', KeyA: 'back' };
+  const KEY_PHONE = { KeyS: 1, Enter: 1, ArrowDown: 1 };
   window.addEventListener('keydown', e => {
     if (salaryEl.classList.contains('show')) return;
     if (e.code === 'KeyB') { if (!e.repeat) bossKey(); e.preventDefault(); return; }
@@ -257,11 +263,12 @@
     if (g.state !== 'play') return;
     if (KEY_PEEK[e.code]) G.startPeek(g, KEY_PEEK[e.code]);
     else if (e.code === 'Space') G.toggleHands(g);
-    else if (e.code === 'KeyS' || e.code === 'Enter' || e.code === 'ArrowDown') G.phoneInput(g, 'swipe');
+    else if (KEY_PHONE[e.code]) G.phoneInput(g, g.act.input === 'hold' ? 'holdStart' : 'swipe');
   });
   window.addEventListener('keyup', e => {
     const g = app.game;
     if (g && KEY_PEEK[e.code]) G.endPeek(g, KEY_PEEK[e.code]);
+    if (g && KEY_PHONE[e.code] && g.act.input === 'hold') G.phoneInput(g, 'holdEnd');
   });
 
   // ---------- 切到后台自动暂停 ----------
@@ -269,6 +276,7 @@
     if (document.hidden) {
       if (app.screen === 'play' && app.game && app.game.state === 'play' && !app.overlay) {
         G.endPeek(app.game);
+        G.phoneInput(app.game, 'holdEnd');
         app.ui.dragOverToggle = false;
         app.overlay = 'hidden';
       }

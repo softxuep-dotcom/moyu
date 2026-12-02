@@ -24,20 +24,31 @@ MY.CONFIG = {
   COUGH_AT: 80,           // 卷王怀疑值到这里出现"咳"气泡
   SIDE_LOOK_AT: 50,       // 卷王怀疑值到这里开始斜眼
   RESUME_COUNTDOWN: 3,
+  REFLECT_NEAR: 0.38,     // HR 走到身后近处时，手机屏幕上反光人影的浓度
+  REFLECT_DESK: 0.55,     // HR 站在身后检查时的反光浓度
+  WIFI_WARN: 60,          // 流量到这里 Wi-Fi 图标变黄
+  WIFI_DANGER: 85,        // 流量到这里变红
+  IT_CUTSCENE: 1.4,       // IT 打电话的过场画面（这段时间世界暂停，不吃玩家的反应时间）
 };
 
 MY.ACTIVITIES = {
   video: {
     id: 'video', name: '刷短视频', input: 'swipe', hint: '上滑手机屏幕，刷下一条',
     freshTime: 3, freshRate: 1.0, staleRate: 0.3,
-    retract: 0.3, suspicionMult: 1.0,
+    retract: 0.3, suspicionMult: 1.0, traffic: 3,
     desc: '涨得快，要不停上滑',
   },
   novel: {
     id: 'novel', name: '看小说', input: 'tap', hint: '点击手机屏幕翻页',
     freshTime: 5, freshRate: 0.8, staleRate: 0.25,
-    retract: 0.15, suspicionMult: 0.6,
+    retract: 0.15, suspicionMult: 0.6, traffic: 0.5,
     desc: '慢一点，卷王不易起疑',
+  },
+  game: {
+    id: 'game', name: '打小游戏', input: 'hold', hint: '按住手机屏幕玩',
+    freshTime: 0, freshRate: 1.2, staleRate: 0,   // 按住时 1.2/秒，松手不涨
+    retract: 0.5, suspicionMult: 1.4, traffic: 2.5, // 最快，但最费流量、最招卷王怀疑，收手也最慢
+    desc: '最快，但收手最慢',
   },
 };
 
@@ -85,9 +96,49 @@ MY.LEVELS = [
     newRoute: 'juan',
     intro: '卷王就坐在你右边。你摸鱼越久，他越怀疑；\n怀疑满了，他会去找老板告状。',
   },
+  {
+    // 从周四起老板会假动作：走到一半转身回去。
+    // 星级按模拟定：刷视频约 62–64 分，看小说约 51–59 分。"先切回工作再看是谁"的打法零被抓
+    day: 4, name: '周四', stars: [42, 55, 65],
+    boss: { interval: [16, 22], step: 2.0, nearMin: 1.1, fake: 0.10, firstDelay: 18 },
+    cleaner: { interval: [15, 22], step: 2.0, mop: 4, firstDelay: 10 },
+    juan: { up: 5, down: 15, walk: 4 },
+    hr: { interval: [25, 35], step: 2.5, nearMin: 1.2, firstDelay: 6 },
+    activities: ['video', 'novel'],
+    peeks: ['front', 'side', 'back'],
+    newRoute: 'hr',
+    intro: 'HR 会从你身后的后门进来，走到你背后检查。\n她没有影子，只在手机屏幕上留下一点反光，\n要按住「看身后」才看得清。',
+  },
+  {
+    // 刷视频约 62–64 分（流量满一次就会招来老板），看小说约 57–62 分
+    day: 5, name: '周五', stars: [42, 55, 64],
+    // meeting：这段游戏时间（秒）老板开会，不会出门。30–60 秒 = 15:00–16:00
+    boss: { interval: [15, 20], step: 1.8, nearMin: 1.15, fake: 0.15, firstDelay: 12, meeting: [30, 60] },
+    cleaner: { interval: [15, 22], step: 2.0, mop: 4, firstDelay: 8 },
+    juan: { up: 5, down: 15, walk: 4 },
+    hr: { interval: [25, 35], step: 2.5, nearMin: 1.2, firstDelay: 22 },
+    it: { down: 2 },
+    activities: ['video', 'novel'],
+    peeks: ['front', 'side', 'back'],
+    newRoute: null,
+    intro: 'IT 在盯着流量，刷视频最费流量。\n右上角 Wi-Fi 变红，IT 就快打电话叫老板了。\n好消息：15:00–16:00 老板开会，不会出来。',
+  },
+  {
+    // 刷视频约 58–62 分；打小游戏打法对约 71 分，一见影子就切的玩家打小游戏会被抓三成
+    day: 6, name: '周六', stars: [40, 55, 68],
+    boss: { interval: [14, 18], step: 1.7, nearMin: 1.2, fake: 0.20, firstDelay: 10 },
+    cleaner: { interval: [15, 22], step: 1.8, mop: 4, firstDelay: 6 },
+    juan: { up: 5, down: 15, walk: 4 },
+    hr: { interval: [22, 30], step: 2.3, nearMin: 1.1, firstDelay: 16 },
+    it: { down: 2 },
+    activities: ['video', 'novel', 'game'],
+    peeks: ['front', 'side', 'back'],
+    newRoute: null,
+    intro: '周六加班，所有人都在。\n新的摸鱼方式「打小游戏」：按住就涨，涨得最快，\n但收手最慢，还最费流量。',
+  },
 ];
 
 MY.LEVELS.forEach(lv => { lv.target = lv.stars[0]; });
 
 // 菜单里显示但还没做的天
-MY.FUTURE_DAYS = ['周四', '周五', '周六'];
+MY.FUTURE_DAYS = [];

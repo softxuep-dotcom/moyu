@@ -34,6 +34,20 @@ SOURCES = {
     "s1": "显示器后的小鱼.png",
     "s2": "橙鱼奶茶办公桌.png",
     "s3": "办公室摸鱼现场.png",
+    # ---- 第二批 ----
+    "r4": "职场男职员三连姿态.png",
+    "b3": "侧身专注办公.png",
+    "b3_2": "眼镜后的警觉侧目.png",
+    "b3_3": "办公室侧目举手机.png",
+    "b3_4": "空置的办公室转椅.png",
+    "r5": "R5职场HR四姿态角色图.png",
+    "b4": "空荡办公室与关闭后门.png",
+    "b4_open": "办公室半掩木门露出走廊一角.png",
+    "b4_face": "半张困倦脸的自拍叠层.png",
+    "e4": "被HR发现的惊慌自拍.png",
+    "r6": "耳机IT小哥与红色飙升图表.png",
+    "e5": "IT向老板展示飙升流量图.png",
+    "p2": "三联屏像素游戏合集.png",
 }
 
 
@@ -119,6 +133,54 @@ def slice_sheet(im, expected=None, min_gap=6, min_width=70):
     return poses
 
 
+def diff_dense(a, b, k=31, thr=0.25):
+    """两张"只改了一部分"的图：找出成片变化的区域。轮廓线上零星的 1–2 像素抖动会被 k×k 的密度平滑过滤掉。"""
+    diff = np.abs(np.asarray(a).astype(int) - np.asarray(b).astype(int)).sum(axis=2) > 60
+    ii = np.pad(diff.astype(np.int32), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
+    h, w = diff.shape
+    ys, xs = np.arange(h), np.arange(w)
+    yl, yh = np.clip(ys - k // 2, 0, h), np.clip(ys + k // 2 + 1, 0, h)
+    xl, xh = np.clip(xs - k // 2, 0, w), np.clip(xs + k // 2 + 1, 0, w)
+    dens = (ii[yh][:, xh] - ii[yl][:, xh] - ii[yh][:, xl] + ii[yl][:, xl]) / (k * k)
+    return dens > thr
+
+
+def door_rect(dense, lo, hi):
+    """在 [lo, hi) 这几列里找门：只取变化最密的那一段连续的列（旁边绿植、工位的细微差别不算）。"""
+    colsum = dense[:, lo:hi].sum(axis=0)
+    peak = int(np.argmax(colsum))
+    cx0 = cx1 = peak
+    while cx0 > 0 and colsum[cx0 - 1] > colsum[peak] * 0.08:
+        cx0 -= 1
+    while cx1 < len(colsum) - 1 and colsum[cx1 + 1] > colsum[peak] * 0.08:
+        cx1 += 1
+    ys = np.nonzero(dense[:, lo + cx0: lo + cx1 + 1].any(axis=1))[0]
+    return {"x": lo + cx0 - 4, "y": int(ys.min()) - 4, "w": cx1 - cx0 + 9, "h": int(ys.max() - ys.min()) + 9}
+
+
+def slice_panels(im, screen_aspect):
+    """P1 / P2 这种用白线隔开的三格图：切成三张，再裁成手机屏幕的比例。"""
+    lum = np.asarray(im).astype(int).sum(axis=2)
+    white_cols = np.nonzero((lum > 720).mean(axis=0) > 0.9)[0]
+    cuts = [0]
+    for x in white_cols:
+        if x - cuts[-1] > 100:
+            cuts.append(int(x))
+    cuts = (cuts[:3] + [im.width]) if len(cuts) >= 3 else [0, im.width // 3, im.width * 2 // 3, im.width]
+    panels = []
+    for i in range(3):
+        panel = im.crop((cuts[i], 0, cuts[i + 1], im.height))
+        pl = np.asarray(panel).astype(int).sum(axis=2)
+        keep = np.nonzero((pl < 720).mean(axis=0) > 0.5)[0]
+        panel = panel.crop((int(keep.min()), 0, int(keep.max()) + 1, panel.height))
+        ph = round(panel.width / screen_aspect)
+        if ph < panel.height:
+            y0 = (panel.height - ph) // 2
+            panel = panel.crop((0, y0, panel.width, y0 + ph))
+        panels.append(panel)
+    return panels
+
+
 def chroma_key_green(im):
     """把手机绿屏抠成透明。屏幕内容由程序画在手的下面，拇指就能盖住屏幕边。"""
     arr = np.asarray(im).astype(np.int32).copy()
@@ -156,34 +218,11 @@ def main():
     m["b1_hand"] = {"src": save_png(hand, "b1_hand.png"), "w": hand.width, "h": hand.height, "screen": screen}
 
     # ---- B2 看前方：关门图 + 开门图（程序只截门的部分来拼） ----
-    b2_full = load("b2", "RGB")
-    b2o_full = load("b2_open", "RGB").resize(b2_full.size)
-    diff = np.abs(np.asarray(b2_full).astype(int) - np.asarray(b2o_full).astype(int)).sum(axis=2) > 60
-    b2, bx0 = crop_view(b2_full)
-    b2o, _ = crop_view(b2o_full)
-    diff = diff[:, bx0: bx0 + b2.width]
+    b2, _ = crop_view(load("b2", "RGB"))
+    b2o, _ = crop_view(load("b2_open", "RGB").resize(load("b2", "RGB").size))
+    dense = diff_dense(b2, b2o)
     W = b2.width
-    # 两张图只有门不一样，但轮廓线上有零星的抖动。先做 31×31 的密度平滑，只留成片变化的区域
-    k = 31
-    ii = np.pad(diff.astype(np.int32), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
-    h2, w2 = diff.shape
-    y0s, x0s = np.arange(h2), np.arange(w2)
-    y_lo, y_hi = np.clip(y0s - k // 2, 0, h2), np.clip(y0s + k // 2 + 1, 0, h2)
-    x_lo, x_hi = np.clip(x0s - k // 2, 0, w2), np.clip(x0s + k // 2 + 1, 0, w2)
-    dens = (ii[y_hi][:, x_hi] - ii[y_lo][:, x_hi] - ii[y_hi][:, x_lo] + ii[y_lo][:, x_lo]) / (k * k)
-    dense = dens > 0.25
-    doors = {}
-    for name, (lo, hi) in {"left": (0, W // 2), "right": (W // 2, W)}.items():
-        # 只取变化最密的那一段连续的列（旁边绿植叶子的细微差别不算）
-        colsum = dense[:, lo:hi].sum(axis=0)
-        peak = int(np.argmax(colsum))
-        cx0 = cx1 = peak
-        while cx0 > 0 and colsum[cx0 - 1] > colsum[peak] * 0.08:
-            cx0 -= 1
-        while cx1 < len(colsum) - 1 and colsum[cx1 + 1] > colsum[peak] * 0.08:
-            cx1 += 1
-        ys = np.nonzero(dense[:, lo + cx0: lo + cx1 + 1].any(axis=1))[0]
-        doors[name] = {"x": lo + cx0 - 4, "y": int(ys.min()) - 4, "w": cx1 - cx0 + 9, "h": int(ys.max() - ys.min()) + 9}
+    doors = {"left": door_rect(dense, 0, W // 2), "right": door_rect(dense, W // 2, W)}
     # 显示器上沿：画面正中那一列，从下往上第一次碰到浅色地板的位置
     lum = np.asarray(b2).astype(int).sum(axis=2)[:, W // 2]
     mon_top = next(y for y in range(b2.height - 1, b2.height // 2, -1) if lum[y] > 550 and lum[y - 3] > 550)
@@ -195,29 +234,43 @@ def main():
     vids = []
     screen_aspect = screen["w"] / screen["h"]
     for key in ("p1a", "p1b"):
-        im = load(key, "RGB")
-        lum = np.asarray(im).astype(int).sum(axis=2)
-        white_cols = np.nonzero((lum > 720).mean(axis=0) > 0.9)[0]
-        cuts = [0]
-        for x in white_cols:
-            if x - cuts[-1] > 100:
-                cuts.append(int(x))
-        cuts = (cuts[:3] + [im.width]) if len(cuts) >= 3 else [0, im.width // 3, im.width * 2 // 3, im.width]
-        for i in range(3):
-            panel = im.crop((cuts[i], 0, cuts[i + 1], im.height))
-            pl = np.asarray(panel).astype(int).sum(axis=2)
-            keep = np.nonzero((pl < 720).mean(axis=0) > 0.5)[0]
-            panel = panel.crop((int(keep.min()), 0, int(keep.max()) + 1, panel.height))
-            ph = round(panel.width / screen_aspect)
-            if ph < panel.height:
-                y0 = (panel.height - ph) // 2
-                panel = panel.crop((0, y0, panel.width, y0 + ph))
+        for panel in slice_panels(load(key, "RGB"), screen_aspect):
             vids.append(save_jpg(panel, "p1_%d.jpg" % len(vids), 80))
     m["videos"] = vids
+    # P2 小游戏画面（周六"打小游戏"用）
+    m["games"] = [save_jpg(p, "p2_%d.jpg" % i, 80) for i, p in enumerate(slice_panels(load("p2", "RGB"), screen_aspect))]
+
+    # ---- B3 看旁边：B3-1 是底图，另外三张只截卷王变了的那一块来贴 ----
+    b3, _ = crop_view(load("b3", "RGB"))
+    m["b3"] = {"src": save_jpg(b3, "b3.jpg"), "w": b3.width, "h": b3.height, "patches": {}}
+    for key, state in (("b3_2", "look"), ("b3_3", "phone"), ("b3_4", "empty")):
+        var, _ = crop_view(load(key, "RGB").resize(load("b3", "RGB").size))
+        ys, xs = np.nonzero(diff_dense(b3, var))
+        pad = 10
+        x0p, y0p = max(0, int(xs.min()) - pad), max(0, int(ys.min()) - pad)
+        x1p, y1p = min(b3.width, int(xs.max()) + pad + 1), min(b3.height, int(ys.max()) + pad + 1)
+        m["b3"]["patches"][state] = {"src": save_jpg(var.crop((x0p, y0p, x1p, y1p)), "b3_%s.jpg" % state, 85),
+                                     "x": x0p, "y": y0p, "w": x1p - x0p, "h": y1p - y0p}
+    # 隔板上沿：画面中间那一列，从下往上第一次离开隔板颜色的位置（状态标签放在隔板上）
+    col = np.asarray(b3).astype(int)[:, b3.width // 2]
+    part = col[-20:].mean(axis=0)
+    m["b3"]["partitionTop"] = int(next(y for y in range(b3.height - 20, b3.height // 2, -1)
+                                       if np.abs(col[y] - part).sum() > 90))
+
+    # ---- B4 看身后：关门图 + 开门图（只截门）+ 小王的脸（透明，叠在最上面） ----
+    b4_full = load("b4", "RGB")
+    b4, _ = crop_view(b4_full)
+    b4o, _ = crop_view(load("b4_open", "RGB").resize(b4_full.size))
+    m["b4"] = {"src": save_jpg(b4, "b4.jpg"), "w": b4.width, "h": b4.height,
+               "door": door_rect(diff_dense(b4, b4o), 0, b4.width)}
+    m["b4_open"] = {"src": save_jpg(b4o, "b4_open.jpg"), "w": b4o.width, "h": b4o.height}
+    face, _ = crop_view(load("b4_face").resize(b4_full.size, Image.LANCZOS))
+    m["b4_face"] = {"src": save_png(face, "b4_face.png"), "w": face.width, "h": face.height}
 
     # ---- 事件画面 ----
-    e1 = load("e1", "RGB").resize((1024, 1024), Image.LANCZOS)
-    m["e1"] = {"src": save_jpg(e1, "e1.jpg"), "w": 1024, "h": 1024}
+    for key in ("e1", "e4", "e5"):
+        im = load(key, "RGB").resize((1024, 1024), Image.LANCZOS)
+        m[key] = {"src": save_jpg(im, key + ".jpg"), "w": 1024, "h": 1024}
     e2 = load("e2")
     e2 = e2.crop(alpha_bbox(np.asarray(e2.getchannel("A"))))
     e2.thumbnail((900, 900), Image.LANCZOS)
@@ -232,7 +285,8 @@ def main():
 
     # ---- 角色设定图切成单个姿势 ----
     sprites = {}
-    for key, name, expected in (("r1", "boss", 5), ("r2", "player", 4), ("r3", "cleaner", 4)):
+    for key, name, expected in (("r1", "boss", 5), ("r2", "player", 4), ("r3", "cleaner", 4),
+                                ("r4", "juan", 3), ("r5", "hr", 4), ("r6", "it", 2)):
         poses = slice_sheet(load(key), expected)
         if len(poses) != expected:
             print("警告：%s 切出 %d 个姿势，期望 %d 个" % (key, len(poses), expected))
@@ -263,7 +317,7 @@ def main():
         total += size
         print("%-16s %6.0f KB" % (x, size / 1024))
     print("合计 %.2f MB" % (total / 1024 / 1024))
-    print(json.dumps({k: m[k] for k in ("b1", "b1_hand", "b2")}, ensure_ascii=False))
+    print(json.dumps({k: m[k] for k in ("b1", "b1_hand", "b2", "b3", "b4")}, ensure_ascii=False))
     print({k: [(s["w"], s["h"], s["rel"]) for s in v] for k, v in sprites.items()})
 
 

@@ -525,8 +525,10 @@ function drawHint(P, g, L, d, time) {
     P.box(r.x - 8, r.y - 8, r.w + 16, r.h + 16, 30, null, COL.amber, 6);
     P.setAlpha(1);
     if (h.target === 'phone') {
-      const yy = r.y + r.h * 0.75 - ((time * 260) % 260);
-      P.circle(r.x + r.w / 2, yy, 34, 'rgba(239,159,39,0.85)', '#FFFFFF', 4);
+      const swipe = g.act.input === 'swipe';
+      const yy = swipe ? r.y + r.h * (0.75 - (time % 1) * 0.5) : r.y + r.h / 2;
+      const radius = g.act.input === 'tap' ? 23 + 9 * p : 32;
+      P.circle(r.x + r.w / 2, yy, radius, 'rgba(239,159,39,0.85)', '#FFFFFF', 4);
     } else {
       P.circle(r.x + r.w / 2 + 60, r.y + r.h / 2 + 10 + p * 10, 32, 'rgba(239,159,39,0.9)', '#FFFFFF', 4);
     }
@@ -536,7 +538,8 @@ function drawHint(P, g, L, d, time) {
   const n = h.text.split('\n').length;
   const bh = 40 + n * 46;
   P.box(50, by - bh / 2, 650, bh, 26, '#FFFFFF', COL.amber, 4);
-  P.lines(h.text, 375, by, 32, COL.ink, 'center', true, 46);
+  const longest = Math.max(...h.text.split('\n').map(line => P.measure(line, 32, true)));
+  P.lines(h.text, 375, by, Math.min(32, Math.floor(32 * 606 / longest)), COL.ink, 'center', true, 46);
 }
 
 function drawFalseAlarm(P, g, view) {
@@ -576,6 +579,35 @@ function drawDebug(P, g, view) {
   rows.forEach((s, i) => P.text(s, 20, view.y + 30 + i * 28, 18, '#9FE1CB', 'left'));
 }
 
+// 坐标按复盘地图的 520 × 390 显示尺寸标定，人物取被抓瞬间的快照。
+function drawCaughtMap(P, caught) {
+  const { snap, by } = caught;
+  const x = 115, y = 674;
+  if (!P.image(OFFICE_MAP, x, y, 520, 390)) {
+    drawMap(P, x, y + 40, 0.8, snap, null);
+    return;
+  }
+  const mark = (point, label, color) => {
+    const [cx, cy] = point;
+    const w = P.measure(label, 22, true) + 16;
+    P.box(x + cx - w / 2, y + cy - 16, w, 32, 12, color, COL.panel, 2);
+    P.text(label, x + cx, y + cy, 22, COL.panel, 'center', true);
+  };
+  const boss = [[210, 34], [210, 73], [210, 100], [243, 119], [260, 146]];
+  const hr = [[42, 349], [75, 331], [144, 324], [215, 305], [260, 275]];
+  mark([260, 210], '你', COL.teal);
+  if (snap.cleaner) mark([[335, 34], [335, 73], [320, 103], [308, 128]][snap.cleaner.node], '保洁', COL.blue);
+  if (snap.juan) {
+    const j = snap.juan;
+    const walk = [[372, 153], [285, 97], [172, 76]];
+    const point = j.state === 'report' ? walk[Math.min(2, Math.floor(3 * j.t / j.walk))]
+      : j.state === 'away' ? [137, 37] : [448, 210];
+    mark(point, '卷王', COL.purple);
+  }
+  if (snap.hr) mark(hr[snap.hr.node], 'HR', by === 'hr' ? COL.coral : COL.sub);
+  mark(boss[snap.boss.node], '老板', by === 'boss' ? COL.coral : COL.sub);
+}
+
 // ---------- 被抓（E1 / E4） ----------
 export function drawCaught(P, app, g, d) {
   const tx = P.tx;
@@ -584,11 +616,11 @@ export function drawCaught(P, app, g, d) {
   P.translate(d.ox, blockTop(d));
   const byHR = g.caught.by === 'hr';
   const line = byHR ? '小王，方便来 HR 这边聊聊吗？' : '小王，来我办公室一下。';
-  if (!P.image(M[byHR ? 'e4' : 'e1'].src, 0, 0, W, W)) P.box(0, 0, W, W, 0, '#555');
+  if (!P.image(M[byHR ? 'e4' : 'e1'].src, 75, 0, 600, 600)) P.box(75, 0, 600, 600, 0, '#555');
   P.box(50, 34, 650, 104, 28, COL.panel, COL.outline, 3);
   P.text(line, 375, 86, byHR ? 34 : 40, COL.ink, 'center', true);
-  P.text('复盘：被抓时大家在哪', 375, 786, 28, '#FFFFFF', 'center', true);
-  drawMap(P, 164, 810, 0.65, g.caught.snap, null);
+  P.text(byHR ? 'HR 从身后看见了你的手机' : '老板在桌前看见了你的手机', 375, 633, 33, COL.panel, 'center', true);
+  drawCaughtMap(P, g.caught);
   if (!g.reviveUsed) {
     button(P, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, '“我刚在查资料”  复活一次', { fill: COL.amber, size: 32 });
     P.text('正式版这里看激励视频', 375, 1198, 20, '#C9C4B8', 'center');
@@ -691,7 +723,7 @@ function drawOfficeBriefing(P, lv) {
 }
 
 // ---------- 开场 ----------
-export function drawIntro(P, app, lv, activity, d) {
+export function drawIntro(P, app, lv, activity, d, replayTutorial) {
   fullRect(P, d, COL.bg);
   P.translate(d.ox, blockTop(d));
   P.imageSub(M.b1.src, 0, 0, M.b1.w, 380, 0, 0, 750, 260);
@@ -717,6 +749,9 @@ export function drawIntro(P, app, lv, activity, d) {
       P.text(a.desc, r.x + r.w / 2, r.y + 95, n > 2 ? 17 : 20, COL.sub, 'center');
       app.buttons.push({ id: 'act:' + id, rect: { x: r.x + P.tx, y: r.y + P.ty, w: r.w, h: r.h } });
     });
+  }
+  if (replayTutorial) {
+    button(P, app, 'tutorial', { x: 220, y: 1064, w: 310, h: 64 }, '重练本关教学', { fill: COL.panel, color: COL.ink, size: 27 });
   }
   button(P, app, 'start', { x: 60, y: 1150, w: 630, h: 120 }, '开始上班', { fill: COL.teal, size: 44 });
   P.translate(0, 0);

@@ -50,9 +50,9 @@ export function createApp(scene, P) {
     if (lv.activities.indexOf(app.activity) < 0) app.activity = lv.activities[0];
     app.screen = 'intro'; app.overlay = null;
   }
-  function startPlay() {
+  function startPlay(replayTutorial = false) {
     const lv = LEVELS[app.levelIndex];
-    app.game = G.create(app.levelIndex, { activity: app.activity, tutorial: !save.tutSeen[lv.day], seed: app.seed });
+    app.game = G.create(app.levelIndex, { activity: app.activity, tutorial: replayTutorial || !save.tutSeen[lv.day], seed: app.seed });
     app.screen = 'play'; app.overlay = null; app.ui.dragOverToggle = false;
   }
   function goResult() {
@@ -118,6 +118,7 @@ export function createApp(scene, P) {
     switch (id) {
       case 'cover': goMenu(); break;
       case 'start': startPlay(); break;
+      case 'tutorial': startPlay(true); break;
       case 'menu': case 'quit': goMenu(); break;
       case 'pause': if (app.screen === 'play' && !app.overlay && app.game.state === 'play') pauseGame(); break;
       case 'resume': startCountdown(); break;
@@ -281,7 +282,7 @@ export function createApp(scene, P) {
     switch (app.screen) {
       case 'cover': R.drawCover(P, app, d, app.time); break;
       case 'menu': R.drawMenu(P, app, save, d); break;
-      case 'intro': R.drawIntro(P, app, LEVELS[app.levelIndex], app.activity, d); break;
+      case 'intro': R.drawIntro(P, app, LEVELS[app.levelIndex], app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
       case 'play':
         R.drawPlay(P, app, app.game, d, app.time);
         if (app.game.state === 'caught') R.drawCaught(P, app, app.game, d);

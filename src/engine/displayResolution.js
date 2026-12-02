@@ -67,6 +67,7 @@ function searchParams() {
 }
 
 function resolveBudget() {
+  if (import.meta.env.VITE_PORTAL === 'xiaohongshu') return RESOLUTION_BUDGETS.minitool;
   return globalThis.__MOYU_MINIGAME__ ? RESOLUTION_BUDGETS.minigame : RESOLUTION_BUDGETS.high;
 }
 

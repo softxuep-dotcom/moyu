@@ -8,12 +8,18 @@
     "build": "vite build",
     "preview": "vite preview --port 8765",
     "test": "node tools/test_rules.mjs .",
-    "sim": "node tools/sim_balance.mjs ."
+    "sim": "node tools/sim_balance.mjs .",
+    "build:wechat": "node tools/build-platform.mjs wechat",
+    "build:xiaohongshu": "node tools/build-platform.mjs xiaohongshu",
+    "build:poki": "node tools/build-platform.mjs poki"
   },
   "dependencies": {
     "phaser": "4.2.1"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
+    "fflate": "^0.8.3",
+    "sharp": "^0.35.6",
     "vite": "7.3.6"
   }
 }

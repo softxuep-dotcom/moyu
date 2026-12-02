@@ -8,6 +8,8 @@ import { createApp } from '../app.js';
 
 const textResolution = () => Phaser.Math.Clamp(getRenderScale(), 1, 3);
 
+import { loaded } from '../platform.js';
+
 export class MainScene extends Phaser.Scene {
   constructor() { super('main'); }
 
@@ -25,6 +27,7 @@ export class MainScene extends Phaser.Scene {
     this.painter.setTextResolution(textResolution());
     onRenderScaleChange(() => this.painter.setTextResolution(textResolution()));
     this.ctrl = createApp(this, this.painter);
+    loaded();
     this.input.addPointer(2); // 多点触控：一只手指按住"看"，另一只手指还能操作
     this.input.on('pointerdown', p => this.ctrl.pointerDown(p));
     this.input.on('pointermove', p => this.ctrl.pointerMove(p));

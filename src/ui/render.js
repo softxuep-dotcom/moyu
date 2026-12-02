@@ -1,3 +1,4 @@
+import { portal } from '../platform.js';
 // 带薪摸鱼 —— 画面（Phaser 版）
 // 每帧按当前状态把整屏重画一遍（见 engine/painter.js）。坐标：x 在 750 宽的内容列里，y 是屏幕坐标。
 import { CONFIG as C, LEVELS, ACTIVITIES, VIDEOS, FUTURE_DAYS } from '../logic/config.js';
@@ -11,7 +12,7 @@ export const COL = {
   panel: '#FFF5E7', outline: '#473A35',
 };
 
-const OFFICE_MAP = 'assets/office-map.webp';
+const OFFICE_MAP = portal === 'wechat' ? 'assets/office-map.jpg' : 'assets/office-map.webp';
 
 // 所有要加载的图（键就是路径）
 export function allImagePaths() {
@@ -68,7 +69,10 @@ function button(P, app, id, r, label, opts) {
   const radius = opts.radius || 18;
   P.box(r.x, r.y + 5, r.w, r.h, radius, COL.outline);
   P.box(r.x, r.y + (pressed ? 3 : 0), r.w, r.h, radius, opts.fill || COL.ink, opts.stroke || COL.outline, opts.lw || 3);
-  P.lines(label, r.x + r.w / 2, r.y + r.h / 2 + (pressed ? 3 : 0), opts.size || 34, opts.color || '#FFFFFF', 'center', true);
+  const size = opts.size || 34;
+  const width = Math.max(...label.split('\n').map(line => P.measure(line, size, true)));
+  const fit = Math.min(size, Math.floor(size * (r.w - 24) / Math.max(width, 1)));
+  P.lines(label, r.x + r.w / 2, r.y + r.h / 2 + (pressed ? 3 : 0), fit, opts.color || '#FFFFFF', 'center', true);
   if (app) app.buttons.push({ id, rect: { x: r.x + P.tx, y: r.y + P.ty, w: r.w, h: r.h } });
 }
 function pill(P, str, cx, cy, px, color, bg, border) {
@@ -401,7 +405,7 @@ export function drawPlay(P, app, g, d, time) {
   const L = layoutFor(d, g.lv);
   const view = L.view;
   fullRect(P, d, COL.bg);
-  P.translate(d.ox, 0);
+  P.translate(d.playOx, 0);
 
   if (g.peek === 'front') drawFront(P, g, view);
   else if (g.peek === 'side') drawSide(P, g, view);
@@ -422,8 +426,12 @@ export function drawPlay(P, app, g, d, time) {
   P.translate(0, 0);
   P.rect(0, 0, d.W, view.y, COL.bg);
   P.rect(0, view.y + view.h, d.W, d.H - view.y - view.h, COL.bg);
-  P.translate(d.ox, 0);
+  P.translate(d.playOx, 0);
   drawHUD(P, app, g, L);
+  if (L.wide) {
+    P.box(810, L.ctrlTop - 175, 680, 550, 24, COL.panel, COL.line, 3);
+    P.text('看向哪里？', 1150, L.ctrlTop - 86, 44, COL.ink, 'center', true);
+  }
   drawControls(P, app, g, L);
   drawToasts(P, g, view);
   drawHint(P, g, L, d, time);
@@ -534,7 +542,7 @@ function drawHint(P, g, L, d, time) {
     }
   }
   // 指向按钮时放在按钮上方；其他情况放在画面上部，不挡住正在看的人
-  const by = (h.target === 'phone' || !r) ? L.view.y + 100 : L.ctrlTop - 110;
+  const by = L.wide ? L.view.y + 100 : (h.target === 'phone' || !r) ? L.view.y + 100 : L.ctrlTop - 110;
   const n = h.text.split('\n').length;
   const bh = 40 + n * 46;
   P.box(50, by - bh / 2, 650, bh, 26, '#FFFFFF', COL.amber, 4);
@@ -623,7 +631,7 @@ export function drawCaught(P, app, g, d) {
   drawCaughtMap(P, g.caught);
   if (!g.reviveUsed) {
     button(P, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, '“我刚在查资料”  复活一次', { fill: COL.amber, size: 32 });
-    P.text('正式版这里看激励视频', 375, 1198, 20, '#C9C4B8', 'center');
+    P.text('每班仅限一次', 375, 1198, 20, '#C9C4B8', 'center');
   }
   button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, '认栽，重来', { fill: COL.panel, color: COL.ink, size: 30 });
   button(P, app, 'menu', { x: 390, y: 1222, w: 300, h: 88 }, '回日历', { fill: COL.panel, color: COL.ink, size: 30 });
@@ -677,9 +685,24 @@ export function drawMenu(P, app, save, d) {
       app.buttons.push({ id: 'day:' + dd.idx, rect: { x: rect.x + P.tx, y: rect.y + P.ty, w: rect.w, h: rect.h } });
     }
   });
-  button(P, app, 'vibrate', { x: 60, y: 940, w: 300, h: 90 }, '震动：' + (save.vibrate ? '开' : '关'), { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
-  button(P, app, 'reset', { x: 390, y: 940, w: 300, h: 90 }, '清空存档', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
+  button(P, app, 'settings', { x: 215, y: 940, w: 320, h: 90 }, '设置', { fill: COL.panel, color: COL.ink });
   P.lines('低头摸鱼时看不见周围，抬头看周围时没在摸鱼。\n有人走到你桌前那一刻，手里不能拿着手机。\n\n真有人过来：切到别的应用，游戏会自动暂停', 375, 1170, 26, COL.sub, 'center');
+  P.translate(0, 0);
+}
+
+export function drawSettings(P, app, save, d) {
+  fullRect(P, d, COL.bg);
+  P.translate(d.ox, blockTop(d));
+  P.text('设置', 375, 174, 64, COL.ink, 'center', true);
+  const rows = [
+    ['salary', '修改月薪' + (save.salary ? '  ¥' + save.salary : '')],
+    ['sound', '音效：' + (save.sound ? '开' : '关')],
+    ['vibrate', '震动：' + (save.vibrate ? '开' : '关')],
+  ];
+  if (portal === 'poki') rows.push(['language', 'Language · 中文 / English']);
+  rows.push(['reset', '清空存档']);
+  rows.forEach(([id, label], i) => button(P, app, id, { x: 100, y: 300 + 130 * i, w: 550, h: 94 }, label, { fill: COL.panel, color: COL.ink }));
+  button(P, app, 'menu', { x: 100, y: 1030, w: 550, h: 102 }, '返回', { fill: COL.teal });
   P.translate(0, 0);
 }
 

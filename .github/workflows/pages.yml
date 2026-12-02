@@ -24,6 +24,17 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - run: npm run build:wechat
+      - run: npm run build:xiaohongshu
+      - run: npm run build:poki
+      - uses: actions/upload-artifact@v4
+        with:
+          name: platform-packages
+          path: release/*.zip
+      - name: Stage bilingual browser preview without the Poki SDK
+        run: |
+          cp -r release/poki dist/poki
+          sed -i 's|<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>||' dist/poki/index.html
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist

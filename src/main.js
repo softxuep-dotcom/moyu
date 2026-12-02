@@ -1,4 +1,4 @@
-// 带薪摸鱼 —— 入口
+// 熬到六点 —— 入口
 // 适配沿用 survios2：Phaser.Scale.EXPAND，逻辑基准 750×1334，屏幕更长时画面往外扩，不留黑边。
 import Phaser from 'phaser';
 import { MainScene } from './scenes/MainScene.js';

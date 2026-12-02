@@ -1,4 +1,4 @@
-// 带薪摸鱼 —— 数值配置（对应设计文档第 3–5 节）
+// 熬到六点 —— 数值配置（对应设计文档第 3–5 节）
 // 改数值只改这里，不要写死在逻辑里。
 
 export const CONFIG = {
@@ -7,7 +7,7 @@ export const CONFIG = {
   DAY_SECONDS: 120,       // 现实 120 秒 = 游戏内 14:00–18:00
   START_MINUTES: 14 * 60,
   GAME_MINUTES: 240,
-  TO_PHONE_TIME: 0.5,     // 工作 → 摸鱼：掏手机
+  TO_PHONE_TIME: 0.5,     // 工作 → 休息：掏手机
   INSPECT_TIME: 3,        // 老板在桌前检查多久
   URGENT_INSPECT_TIME: 5, // 被卷王叫来的那一趟，检查得更久
   URGENT_NEAR_MIN: 0.6,   // 被卷王叫来的那一趟，近处最短停留
@@ -41,7 +41,7 @@ export const ACTIVITIES = {
     id: 'novel', name: '看小说', input: 'tap', hint: '点击手机屏幕翻页',
     freshTime: 5, freshRate: 0.8, staleRate: 0.25,
     retract: 0.15, suspicionMult: 0.6, traffic: 0.5,
-    desc: '慢一点，卷王不易起疑',
+    desc: '慢一点，同事不易打扰',
   },
   game: {
     id: 'game', name: '打小游戏', input: 'hold', hint: '按住手机屏幕玩',
@@ -71,7 +71,7 @@ export const LEVELS = [
     activities: ['video'],
     peeks: ['front'],
     newRoute: 'boss',
-    intro: '老板会从办公室出来巡视。\n他走到你桌前的那一刻，你必须在工作。',
+    intro: '老板会从办公室出来找人开会。\n他走到你桌前时，你在忙就不会打扰你，\n拿着手机就会被拉去开会，休息结束。',
   },
   {
     // 被阿姨骗的玩家约 78 分（二星），分得清阿姨的约 95 分（三星）
@@ -82,7 +82,7 @@ export const LEVELS = [
     activities: ['video'],
     peeks: ['front'],
     newRoute: 'cleaner',
-    intro: '保洁阿姨也会走到走廊近处，影子和老板一模一样。\n但她不会走到你桌前。先看一眼再决定。',
+    intro: '保洁阿姨也会走到走廊近处，影子和老板一模一样。\n但她不会来找你开会。先看一眼再决定。',
   },
   {
     // 会分辨阿姨、管住卷王约 76–80 分；一见影子就切的玩家约 74 分（卷王很少告状，被阿姨骗掉的时间顺带压住了怀疑）
@@ -93,7 +93,7 @@ export const LEVELS = [
     activities: ['video', 'novel'],
     peeks: ['front', 'side'],
     newRoute: 'juan',
-    intro: '卷王就坐在你右边。你摸鱼越久，他越怀疑；\n怀疑满了，他会去找老板告状。',
+    intro: '热心同事就坐在你右边。你歇得越久，他越想聊工作；\n聊天劲头满了，他会去请老板一起来开会。',
   },
   {
     // 从周四起老板会假动作：走到一半转身回去。
@@ -106,7 +106,7 @@ export const LEVELS = [
     activities: ['video', 'novel'],
     peeks: ['front', 'side', 'back'],
     newRoute: 'hr',
-    intro: 'HR 会从你身后的后门进来，走到你背后检查。\n她没有影子，只在手机屏幕上留下一点反光，\n要按住「看身后」才看得清。',
+    intro: 'HR 会从你身后的后门进来，找人填表。\n她没有影子，只在手机屏幕上留下一点反光，\n要按住「看身后」才看得清。',
   },
   {
     // 刷视频约 62–64 分（流量满一次就会招来老板），看小说约 57–62 分
@@ -120,7 +120,7 @@ export const LEVELS = [
     activities: ['video', 'novel'],
     peeks: ['front', 'side', 'back'],
     newRoute: null,
-    intro: 'IT 在盯着流量，刷视频最费流量。\n右上角 Wi-Fi 变红，IT 就快打电话叫老板了。\n好消息：15:00–16:00 老板开会，不会出来。',
+    intro: '手机用久了会发烫，刷短视频升温最快。\n右上角的手机变红，就快烫得滴滴响，把老板引来。\n好消息：15:00–16:00 老板开会，不会出来。',
   },
   {
     // 刷视频约 58–62 分；打小游戏打法对约 71 分，一见影子就切的玩家打小游戏会被抓三成
@@ -133,7 +133,7 @@ export const LEVELS = [
     activities: ['video', 'novel', 'game'],
     peeks: ['front', 'side', 'back'],
     newRoute: null,
-    intro: '周六加班，所有人都在。\n新的摸鱼方式「打小游戏」：按住就涨，涨得最快，\n但收手最慢，还最费流量。',
+    intro: '周六值班，大家都在。\n新的休息方式「打小游戏」：按住就涨，涨得最快，\n但收手最慢，手机也容易发烫。',
   },
 ];
 

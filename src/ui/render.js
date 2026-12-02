@@ -1,8 +1,9 @@
 import { portal } from '../platform.js';
-// 带薪摸鱼 —— 画面（Phaser 版）
+// 熬到六点 —— 画面（Phaser 版）
 // 每帧按当前状态把整屏重画一遍（见 engine/painter.js）。坐标：x 在 750 宽的内容列里，y 是屏幕坐标。
 import { CONFIG as C, LEVELS, ACTIVITIES, VIDEOS, FUTURE_DAYS } from '../logic/config.js';
 import { Game } from '../logic/game.js';
+import { dayRecords, bestTotal } from '../logic/records.js';
 import M from '../assets-manifest.json';
 import { BASE_W as W, playLayout, blockTop, bgFit } from '../engine/layout.js';
 
@@ -17,7 +18,7 @@ const OFFICE_MAP = portal === 'wechat' ? 'assets/office-map.jpg' : 'assets/offic
 // 所有要加载的图（键就是路径）
 export function allImagePaths() {
   const out = [OFFICE_MAP];
-  ['b1', 'b1_hand', 'b2', 'b2_open', 'b3', 'b4', 'b4_open', 'b4_face', 'e1', 'e2', 'e3', 'e4', 'e5', 'e7', 's3']
+  ['b1', 'b1_hand', 'b2', 'b2_open', 'b3', 'b4', 'b4_open', 'b4_face', 'e1', 'e2', 'e3', 'e4', 'e7', 's3']
     .forEach(k => M[k] && out.push(M[k].src));
   (M.videos || []).forEach(s => out.push(s));
   (M.games || []).forEach(s => out.push(s));
@@ -262,16 +263,16 @@ function drawSide(P, g, view) {
   if (!drawBg(P, 'b3', f, view)) { missing(P, view, 'B3 看旁边'); return; }
   const j = g.juan;
   let state = null, label = '专心工作';
-  if (!j || j.state !== 'seat') { state = 'empty'; label = '卷王去找老板了！'; }
-  else if (j.s >= C.COUGH_AT) { state = 'phone'; label = '准备告状'; }
-  else if (j.s >= C.SIDE_LOOK_AT) { state = 'look'; label = '斜眼看你'; }
+  if (!j || j.state !== 'seat') { state = 'empty'; label = '同事去请老板了！'; }
+  else if (j.s >= C.COUGH_AT) { state = 'phone'; label = '想去请老板'; }
+  else if (j.s >= C.SIDE_LOOK_AT) { state = 'look'; label = '想找你聊聊'; }
   const p = state && M.b3.patches[state];
   if (p) P.image(p.src, f.x(p.x), f.y(p.y), p.w * f.s, p.h * f.s);
   // 状态标签和怀疑条放在隔板上
   const top = f.y(M.b3.partitionTop);
   pill(P, label, 375, top + 35, 28, COL.ink, COL.panel, COL.outline);
   if (j && j.state === 'seat') {
-    P.text('卷王怀疑', 40, top + 92, 22, '#FFFFFF', 'left', true);
+    P.text('聊天劲头', 40, top + 92, 22, '#FFFFFF', 'left', true);
     P.box(150, top + 80, 560, 24, 12, 'rgba(255,255,255,0.6)');
     if (j.s > 0) P.box(150, top + 80, Math.max(24, 560 * j.s / 100), 24, 12, j.s >= C.COUGH_AT ? COL.coral : COL.amber);
   }
@@ -344,7 +345,7 @@ const MAPBOX = {
   pantry: [450, 20, 180, 80, '茶水间'],
   near: [235, 160, 180, 80, '走廊（近）'],
   desk: [235, 300, 180, 80, '你的工位'],
-  juan: [450, 300, 180, 80, '卷王'],
+  juan: [450, 300, 180, 80, '同事'],
   back: [20, 300, 180, 80, '后门'],
 };
 const MAPTOK = {
@@ -394,7 +395,7 @@ function drawMap(P, ox, oy, sc, d, highlight) {
   if (d.juan) {
     const jn = d.juan.state === 'report' ? (d.juan.t / d.juan.walk < 1 / 3 ? 'near' : d.juan.t / d.juan.walk < 2 / 3 ? 'far' : 'door')
       : d.juan.state === 'away' ? 'away' : 'seat';
-    tok(MAPTOK.juan[jn], COL.purple, '卷');
+    tok(MAPTOK.juan[jn], COL.purple, '同');
   }
   if (d.hr) tok(MAPTOK.hr[d.hr.node] || MAPTOK.hr[0], '#4A4E69', 'HR');
   tok(MAPTOK.boss[d.boss.node] || MAPTOK.boss[0], COL.coral, '老');
@@ -445,13 +446,14 @@ function drawHUD(P, app, g, L) {
     P.box(318, y0 + 36, 150, 42, 21, '#FAEEDA', COL.amber, 2);
     P.text('老板开会中', 393, y0 + 57, 22, '#854F0B', 'center', true);
   } else P.text('下班 18:00', 330, y0 + 57, 24, COL.sub, 'left');
-  // 流量（周五起）：Wi-Fi 图标绿 → 黄 → 红
+  // 手机温度（周五起）：手机图标绿 → 黄 → 红
   const wl = Game.wifiLevel(g);
   if (wl >= 0) {
     const wc = ['#497461', COL.amber, '#E24B4A'][wl];
-    [30, 20, 10].forEach(r => P.arc(600, y0 + 72, r, Math.PI * 1.25, Math.PI * 1.75, wc, 5));
-    P.circle(600, y0 + 70, 4, wc);
-    if (wl === 2) P.text('!', 626, y0 + 50, 26, '#E24B4A', 'center', true);
+    P.box(586, y0 + 30, 30, 50, 7, wc, COL.outline, 3);
+    P.box(592, y0 + 38, 18, 30, 2, '#FFF5E7');
+    if (wl > 0) P.text('!', 601, y0 + 53, 24, wc, 'center', true);
+    if (wl === 2) [0, 1, 2].forEach(i => P.line(590 + i * 11, y0 + 14, 590 + i * 11, y0 + 24, wc, 4));
   }
   const pz = L.pause;
   P.box(pz.x, pz.y, pz.w, pz.h, 18, '#E6E1D5');
@@ -469,7 +471,7 @@ function drawHUD(P, app, g, L) {
     P.rect(Math.min(x, bx + bw - 3), by - 6, 3, bh + 12, COL.ink);
     P.text('★'.repeat(i + 1), Math.min(x, bx + bw - 10), by - 16, 16, g.moyu >= v ? COL.amber : COL.faint, 'center');
   });
-  P.text('摸鱼 ' + Math.floor(g.moyu) + ' / ' + g.lv.target, 710, by + bh / 2, 28, COL.ink, 'right', true);
+  P.text('放松 ' + Math.floor(g.moyu) + ' / ' + g.lv.target, 710, by + bh / 2, 28, COL.ink, 'right', true);
 }
 
 function drawControls(P, app, g, L) {
@@ -482,7 +484,7 @@ function drawControls(P, app, g, L) {
     P.text(peekName[dir], r.x + r.w / 2, r.y + r.h * 0.66, 36, on ? '#FFFFFF' : '#404E64', 'center', true);
   });
   const t = L.toggle;
-  const label = { phone: '切回工作', toKeyboard: '收手机中…', keyboard: '继续摸鱼', toPhone: '掏手机中…' }[g.hands];
+  const label = { phone: '切回工作', toKeyboard: '放手机中…', keyboard: '继续休息', toPhone: '拿手机中…' }[g.hands];
   const fill = g.hands === 'phone' ? COL.blue : g.hands === 'keyboard' ? COL.teal : '#9CA3AF';
   P.box(t.x, t.y, t.w, t.h, 30, fill);
   if (app.ui.dragOverToggle) P.box(t.x - 6, t.y - 6, t.w + 12, t.h + 12, 34, null, COL.amber, 6);
@@ -557,15 +559,19 @@ function drawFalseAlarm(P, g, view) {
   P.setAlpha(1);
 }
 
-// E5：IT 给老板看流量图的过场（这段时间游戏暂停）
+// 手机发烫的过场（这段时间游戏暂停）
 function drawCutscene(P, d) {
   const tx = P.tx; P.translate(0, 0);
   P.rect(0, 0, d.W, d.H, 'rgba(25,25,30,0.75)');
   P.translate(tx, blockTop(d));
-  if (!P.image(M.e5.src, 75, 300, 600, 600)) P.box(75, 300, 600, 600, 28, '#E9E4D8');
   P.box(95, 318, 560, 96, 24, COL.panel, COL.outline, 3);
-  P.text('IT：老板，有人流量爆了。', 375, 366, 32, COL.ink, 'center', true);
-  P.text('老板要过来了！', 375, 960, 36, '#FCD9A8', 'center', true);
+  P.text('手机太烫，滴滴响了', 375, 366, 36, COL.ink, 'center', true);
+  [0, 1, 2].forEach(i => P.line(320 + i * 55, 455, 320 + i * 55, 495, '#F09A5B', 10));
+  P.box(265, 515, 220, 390, 34, '#473A35', COL.panel, 5);
+  P.box(283, 545, 184, 330, 14, '#E24B4A');
+  P.circle(375, 710, 62, '#FFF5E7');
+  P.text('!', 375, 710, 92, '#E24B4A', 'center', true);
+  P.text('老板听见，过来看看', 375, 975, 36, '#FCD9A8', 'center', true);
   P.translate(tx, 0);
 }
 
@@ -606,7 +612,7 @@ function drawCaughtMap(P, caught) {
     const walk = [[372, 153], [285, 97], [172, 76]];
     const point = j.state === 'report' ? walk[Math.min(2, Math.floor(3 * j.t / j.walk))]
       : j.state === 'away' ? [137, 37] : [448, 210];
-    mark(point, '卷王', COL.purple);
+    mark(point, '同事', COL.purple);
   }
   if (snap.hr) mark(hr[snap.hr.node], 'HR', by === 'hr' ? COL.coral : COL.sub);
   mark(boss[snap.boss.node], '老板', by === 'boss' ? COL.coral : COL.sub);
@@ -619,17 +625,17 @@ export function drawCaught(P, app, g, d) {
   P.rect(0, 0, d.W, d.H, 'rgba(25,25,30,0.82)');
   P.translate(d.ox, blockTop(d));
   const byHR = g.caught.by === 'hr';
-  const line = byHR ? '小王，方便来 HR 这边聊聊吗？' : '小王，来我办公室一下。';
+  const line = byHR ? '小王，来 HR 这边填张表吧。' : '小王，来开会啦。';
   if (!P.image(M[byHR ? 'e4' : 'e1'].src, 75, 0, 600, 600)) P.box(75, 0, 600, 600, 0, '#555');
   P.box(50, 34, 650, 104, 28, COL.panel, COL.outline, 3);
   P.text(line, 375, 86, byHR ? 34 : 40, COL.ink, 'center', true);
-  P.text(byHR ? 'HR 从身后看见了你的手机' : '老板在桌前看见了你的手机', 375, 633, 33, COL.panel, 'center', true);
+  P.text(byHR ? 'HR 看你有空，约你去填表' : '老板看你有空，拉你去开会', 375, 633, 33, COL.panel, 'center', true);
   drawCaughtMap(P, g.caught);
   if (!g.reviveUsed) {
-    button(P, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, '“我刚在查资料”  复活一次', { fill: COL.amber, size: 32 });
-    P.text('每班仅限一次', 375, 1198, 20, '#C9C4B8', 'center');
+    button(P, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, '“再歇一会儿”  继续一次', { fill: COL.amber, size: 32 });
+    P.text('每局仅限一次', 375, 1198, 20, '#C9C4B8', 'center');
   }
-  button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, '认栽，重来', { fill: COL.panel, color: COL.ink, size: 30 });
+  button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, '重新开始', { fill: COL.panel, color: COL.ink, size: 30 });
   button(P, app, 'menu', { x: 390, y: 1222, w: 300, h: 88 }, '回日历', { fill: COL.panel, color: COL.ink, size: 30 });
   P.translate(tx, 0);
 }
@@ -642,8 +648,8 @@ export function drawCover(P, app, d, time) {
   const tY = d.safeTop + Math.max(150, d.H * 0.14);
   // 白色描边的大标题：先画一圈白字，再画正文
   [[-5, 0], [5, 0], [0, -5], [0, 5], [-4, -4], [4, 4], [-4, 4], [4, -4]].forEach(o =>
-    P.text('带薪摸鱼', 375 + o[0], tY + o[1], 110, '#FFFFFF', 'center', true));
-  P.text('带薪摸鱼', 375, tY, 110, COL.ink, 'center', true);
+    P.text('熬到六点', 375 + o[0], tY + o[1], 110, '#FFFFFF', 'center', true));
+  P.text('熬到六点', 375, tY, 110, COL.ink, 'center', true);
   const by = d.H - d.safeBottom - 164;
   P.box(175, by + 5, 400, 92, 20, COL.outline);
   P.box(175, by, 400, 92, 20, COL.panel, COL.outline, 3);
@@ -657,9 +663,9 @@ export function drawCover(P, app, d, time) {
 export function drawMenu(P, app, save, d) {
   fullRect(P, d, COL.bg);
   P.translate(d.ox, blockTop(d));
-  P.text('带薪摸鱼', 375, 190, 92, COL.ink, 'center', true);
-  P.text('原型 · 第一周', 375, 275, 30, COL.sub, 'center');
-  P.text('摸鱼币 ' + save.coins, 375, 335, 30, COL.amber, 'center', true);
+  P.text('熬到六点', 375, 190, 92, COL.ink, 'center', true);
+  P.text('第一周', 375, 275, 30, COL.sub, 'center');
+  P.text('休息币 ' + save.coins, 375, 335, 30, COL.amber, 'center', true);
   const days = LEVELS.map((lv, i) => ({ name: lv.name, idx: i })).concat(FUTURE_DAYS.map(n => ({ name: n, idx: -1 })));
   days.forEach((dd, i) => {
     const c = i % 3, r = Math.floor(i / 3);
@@ -681,8 +687,9 @@ export function drawMenu(P, app, save, d) {
       app.buttons.push({ id: 'day:' + dd.idx, rect: { x: rect.x + P.tx, y: rect.y + P.ty, w: rect.w, h: rect.h } });
     }
   });
-  button(P, app, 'settings', { x: 215, y: 940, w: 320, h: 90 }, '设置', { fill: COL.panel, color: COL.ink });
-  P.lines('低头摸鱼时看不见周围，抬头看周围时没在摸鱼。\n有人走到你桌前那一刻，手里不能拿着手机。\n\n真有人过来：切到别的应用，游戏会自动暂停', 375, 1170, 26, COL.sub, 'center');
+  button(P, app, 'rank', { x: 45, y: 940, w: 318, h: 90 }, '战绩榜', { fill: COL.panel, color: COL.ink });
+  button(P, app, 'settings', { x: 387, y: 940, w: 318, h: 90 }, '设置', { fill: COL.panel, color: COL.ink });
+  P.lines('低头休息时看不见周围，抬头看周围时不算休息。\n有人走到桌前时手里拿着手机，就会被叫走。\n\n切到别的应用时，游戏会自动暂停', 375, 1170, 26, COL.sub, 'center');
   P.translate(0, 0);
 }
 
@@ -699,6 +706,45 @@ export function drawSettings(P, app, save, d) {
   rows.push(['reset', '清空存档']);
   rows.forEach(([id, label], i) => button(P, app, id, { x: 100, y: 300 + 130 * i, w: 550, h: 94 }, label, { fill: COL.panel, color: COL.ink }));
   button(P, app, 'menu', { x: 100, y: 1030, w: 550, h: 102 }, '返回', { fill: COL.teal });
+  P.translate(0, 0);
+}
+
+// ---------- 战绩榜 ----------
+export function drawRank(P, app, save, d) {
+  fullRect(P, d, COL.bg);
+  P.translate(d.ox, blockTop(d));
+  P.text('战绩榜', 375, 120, 64, COL.ink, 'center', true);
+  P.text('六天最高分合计 ' + bestTotal(save, LEVELS.map(lv => lv.day)), 375, 200, 30, COL.amber, 'center', true);
+
+  // 选哪一天
+  LEVELS.forEach((lv, i) => {
+    const r = { x: 45 + i * 112, y: 248, w: 100, h: 72 };
+    const open = i < save.unlocked, on = i === app.rankDay;
+    P.box(r.x, r.y, r.w, r.h, 14, on ? COL.teal : open ? COL.panel : '#E9DDCD', on || open ? COL.outline : COL.line, 3);
+    P.text(lv.name, r.x + r.w / 2, r.y + r.h / 2, 28, on ? '#FFFFFF' : open ? COL.ink : COL.faint, 'center', true);
+    if (open) app.buttons.push({ id: 'rank:' + i, rect: { x: r.x + P.tx, y: r.y + P.ty, w: r.w, h: r.h } });
+  });
+
+  const box = { x: 45, y: 344, w: 660, h: 730 }, top = box.y + 64, rowH = 65;
+  P.box(box.x, box.y, box.w, box.h, 20, COL.panel, COL.outline, 3);
+  const cols = [105, 235, 365, 510, 640];
+  ['名次', '放松值', '星级', '休息方式', '日期'].forEach((t, i) => P.text(t, cols[i], box.y + 34, 24, COL.sub, 'center'));
+  P.line(box.x + 20, top, box.x + box.w - 20, top, COL.line, 2);
+  const day = LEVELS[app.rankDay].day, list = dayRecords(save, day);
+  if (!list.length) P.lines('这一天还没有记录\n熬到六点就能上榜', 375, box.y + box.h / 2, 32, COL.sub, 'center');
+  list.forEach((rec, i) => {
+    const cy = top + rowH * i + rowH / 2 + 2, first = i < 3;
+    if (app.lastRecord && app.lastRecord.day === day && app.lastRecord.rank === i + 1) P.box(box.x + 12, cy - 28, box.w - 24, 56, 12, '#FBE3BE');
+    if (first) P.circle(cols[0], cy, 22, [COL.amber, COL.faint, COL.coral][i]);
+    P.text(String(i + 1), cols[0], cy, 28, first ? '#FFFFFF' : COL.sub, 'center', true);
+    P.text(String(rec.score), cols[1], cy, 34, COL.ink, 'center', true);
+    P.text('★★★'.slice(0, rec.stars) + '☆☆☆'.slice(0, 3 - rec.stars), cols[2], cy, 28, COL.amber, 'center');
+    P.text(ACTIVITIES[rec.act] ? ACTIVITIES[rec.act].name : '', cols[3], cy, 26, COL.ink, 'center');
+    const t = new Date(rec.time);
+    P.text((t.getMonth() + 1) + '/' + t.getDate(), cols[4], cy, 26, COL.sub, 'center');
+  });
+  button(P, app, 'menu', { x: 100, y: 1106, w: 550, h: 102 }, '返回', { fill: COL.teal });
+  P.text('成绩只保存在这台手机上', 375, 1256, 24, COL.sub, 'center');
   P.translate(0, 0);
 }
 
@@ -751,13 +797,13 @@ export function drawIntro(P, app, lv, activity, d, replayTutorial) {
   P.box(186, 37, 500, 150, 18, COL.panel, COL.outline, 3);
   for (const x of [240, 436, 632]) P.box(x, 24, 12, 30, 6, COL.sub);
   P.text(lv.name, 435, 88, 56, COL.ink, 'center', true);
-  P.text('今日目标：摸鱼值 ' + lv.target, 435, 149, 29, COL.teal, 'center', true);
+  P.text('今日目标：放松值 ' + lv.target, 435, 149, 29, COL.teal, 'center', true);
   drawOfficeBriefing(P, lv);
   // 说明文字太长时自动缩小字号
   const widest = Math.max.apply(null, lv.intro.split('\n').map(l => P.measure(l, 28)));
   P.lines(lv.intro, 375, 800, Math.min(28, Math.floor(28 * 680 / widest)), COL.ink, 'center');
   if (lv.activities.length > 1) {
-    P.text('今天怎么摸鱼？', 375, 890, 28, COL.sub, 'center');
+    P.text('今天怎么休息？', 375, 890, 28, COL.sub, 'center');
     const n = lv.activities.length, cw = (630 - 20 * (n - 1)) / n;
     lv.activities.forEach((id, i) => {
       const a = ACTIVITIES[id];
@@ -781,26 +827,26 @@ export function drawResult(P, app, info, save, d) {
   fullRect(P, d, COL.bg);
   P.translate(d.ox, blockTop(d));
   const win = info.result === 'win';
-  P.text(win ? '下班！' : '认真工作了一下午，血亏', 375, 120, win ? 80 : 48, win ? COL.teal : COL.coral, 'center', true);
+  P.text(win ? '下班！' : '今天没怎么歇，明天再来', 375, 120, win ? 80 : 48, win ? COL.teal : COL.coral, 'center', true);
   if (!P.image(M[win ? 'e3' : 'e7'].src, 75, 180, 600, 300)) P.box(75, 180, 600, 300, 24, '#E9E4D8');
   P.box(75, 180, 600, 300, 4, null, COL.line, 2);
   const st = info.stars;
   [0, 1, 2].forEach(i => P.text(i < st ? '★' : '☆', 285 + i * 90, 555, 72, i < st ? COL.amber : COL.faint, 'center'));
-  P.text('摸鱼值 ' + Math.floor(info.moyu) + ' / 目标 ' + info.target, 375, 635, 32, COL.ink, 'center', true);
+  P.text('放松值 ' + Math.floor(info.moyu) + ' / 目标 ' + info.target, 375, 635, 32, COL.ink, 'center', true);
 
   // 收益卡
   const card = { x: 60, y: 680, w: 630, h: 250 };
   P.box(card.x, card.y, card.w, card.h, 26, '#FFFFFF', COL.ink, 3);
-  P.text(info.levelName + ' · 带薪摸鱼 ' + info.minutes + ' 分钟', 375, card.y + 80, 36, COL.ink, 'center', true);
+  P.text(info.levelName + ' · 带薪休息 ' + info.minutes + ' 分钟', 375, card.y + 80, 36, COL.ink, 'center', true);
   if (save.salary > 0) P.text('= 白赚 ¥' + info.income.toFixed(1), 375, card.y + 140, 48, COL.coral, 'center', true);
   else button(P, app, 'salary', { x: 120, y: card.y + 110, w: 510, h: 62 }, '输入月薪，算算带薪收益 ›', { fill: '#FFF4E0', color: '#B45309', size: 28, radius: 18 });
-  P.text('险些被抓 ' + info.closeCalls + ' 次 · 被阿姨夸 ' + info.falseAlarms + ' 次' + (info.revived ? ' · 查过资料' : ''), 375, card.y + 210, 24, COL.sub, 'center');
-  P.text(win ? '+' + info.coins + ' 摸鱼币' : '没摸够，不发摸鱼币', 375, 965, 28, win ? COL.amber : COL.sub, 'center', true);
+  P.text('差点被叫走 ' + info.closeCalls + ' 次 · 被阿姨夸 ' + info.falseAlarms + ' 次' + (info.revived ? ' · 多歇了一会儿' : ''), 375, card.y + 210, 24, COL.sub, 'center');
+  P.text(win ? '+' + info.coins + ' 休息币' + (info.rank ? ' · 本关个人第 ' + info.rank + ' 名' : '') : '没歇够，不发休息币', 375, 965, 28, win ? COL.amber : COL.sub, 'center', true);
 
   if (info.hasNext) {
     button(P, app, 'next', { x: 60, y: 1010, w: 630, h: 110 }, '下一天', { fill: COL.teal, size: 42 });
     button(P, app, 'retry', { x: 60, y: 1140, w: 300, h: 90 }, '再来一次', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
-    button(P, app, 'copy', { x: 255, y: 1248, w: 240, h: 64 }, '复制战绩', { fill: 'rgba(0,0,0,0)', color: COL.sub, size: 26 });
+    button(P, app, 'copy', { x: 255, y: 1248, w: 240, h: 64 }, '复制战绩', { fill: COL.panel, color: COL.ink, size: 26, stroke: COL.line });
   } else {
     button(P, app, 'retry', { x: 60, y: 1010, w: 630, h: 110 }, '再来一次', { fill: COL.teal, size: 42 });
     button(P, app, 'copy', { x: 60, y: 1140, w: 300, h: 90 }, '复制战绩', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
@@ -830,7 +876,7 @@ export function drawCountdown(P, n, d) {
 
 export function drawLoading(P, d, progress) {
   fullRect(P, d, COL.bg);
-  P.text('带薪摸鱼', d.W / 2, d.H / 2 - 60, 72, COL.ink, 'center', true);
+  P.text('熬到六点', d.W / 2, d.H / 2 - 60, 72, COL.ink, 'center', true);
   P.box(d.W / 2 - 200, d.H / 2 + 20, 400, 20, 10, '#E2DCCF');
   if (progress > 0) P.box(d.W / 2 - 200, d.H / 2 + 20, Math.max(20, 400 * progress), 20, 10, COL.teal);
 }

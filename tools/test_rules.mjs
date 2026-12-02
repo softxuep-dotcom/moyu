@@ -2,6 +2,7 @@
 // 用法：node tools/test_rules.mjs .
 import { Game as G } from '../src/logic/game.js';
 import { CONFIG as C, LEVELS } from '../src/logic/config.js';
+import { addRecord, dayRecords, bestTotal, RECORD_KEEP } from '../src/logic/records.js';
 const MY = { LEVELS, CONFIG: C };
 const DT = 1 / 60;
 let fails = 0;
@@ -52,7 +53,7 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
   g.boss.wait = 999; if (g.hr) g.hr.wait = 999; if (g.cleaner) g.cleaner.wait = 999; g.juan.cfg = Object.assign({}, g.juan.cfg, { up: 0 });
   let i = 0; while (!g.cutscene && i++ < 60 * 60) { if (i % 60 === 0) G.phoneInput(g, 'swipe'); G.update(g, DT); }
   const t0 = g.t; for (let k = 0; k < 30; k++) G.update(g, DT);
-  check('流量满了触发 IT 过场', i < 60 * 60 && g.stats.itCalls === 1, '用时 ' + t0.toFixed(1) + ' 秒');
+  check('手机过热触发过场', i < 60 * 60 && g.stats.itCalls === 1, '用时 ' + t0.toFixed(1) + ' 秒');
   check('过场期间游戏时间不走', g.t === t0);
   for (let k = 0; k < 120; k++) G.update(g, DT);
   const inMeet = G.inMeeting(g);
@@ -82,5 +83,17 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
   let maxShadow = 0, refl = 0, hrNear = 0;
   for (let i = 0; i < 60 * 60; i++) { G.update(g, DT); maxShadow = Math.max(maxShadow, G.shadowLevel(g)); refl = Math.max(refl, G.reflectLevel(g)); hrNear += g.events.filter(e => e.type === 'near' && e.who === 'hr').length; g.events.length = 0; }
   check('HR 不投影、不震动、有反光', maxShadow === 0 && hrNear === 0 && refl > 0, 'shadow ' + maxShadow + ' refl ' + refl);
+}
+// 战绩榜：按分数排、同分先到在前、只留 10 条、各天分开、坏存档不报错
+{
+  const add = (s, day, score, time) => addRecord(s, day, { score, stars: 1, act: 'video', time });
+  const s = {};
+  const ranks = [add(s, 1, 60.9, 1), add(s, 1, 80, 2), add(s, 1, 60, 3), add(s, 1, 70, 4)];
+  const order = dayRecords(s, 1).map(r => r.score + '@' + r.time).join();
+  check('战绩榜：名次和同分顺序', ranks.join() === '1,1,3,2' && order === '80@2,70@4,60@1,60@3', ranks.join() + ' | ' + order);
+  for (let i = 0; i < 12; i++) add(s, 2, 50 + i, i);
+  check('战绩榜：只留 10 条、没进榜返回 0', dayRecords(s, 2).length === RECORD_KEEP && add(s, 2, 10, 99) === 0 && add(s, 2, 52, 99) === 0, String(dayRecords(s, 2).length));
+  check('战绩榜：合计是每天最高分之和', bestTotal(s, [1, 2, 3]) === 80 + 61, String(bestTotal(s, [1, 2, 3])));
+  check('战绩榜：坏存档不报错', dayRecords({ records: { 1: 'x' } }, 1).length === 0 && add({ records: null }, 1, 50, 1) === 1);
 }
 console.log(fails ? fails + ' 项失败' : '全部通过');

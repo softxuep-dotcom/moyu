@@ -1,4 +1,4 @@
-// 带薪摸鱼 —— 游戏规则和状态
+// 熬到六点 —— 游戏规则和状态
 // 只管规则，不碰绘图和输入：Phaser 版和以后的小游戏版共用这一份。
 import { CONFIG as C, LEVELS, ACTIVITIES } from './config.js';
 
@@ -129,7 +129,7 @@ function updateWalker(g, w, dt) {
 
     case 'inspect':
       w.phase = 'return'; w.node = 3; w.wait = returnStep(w);
-      toast(g, w.kind === 'hr' ? 'HR 微笑着走了' : '老板满意地走了');
+      toast(g, w.kind === 'hr' ? 'HR 微笑着走了' : '老板看你在忙，先走了');
       break;
 
     case 'return':
@@ -185,7 +185,7 @@ function juanNode(j) {
 
 function summonBoss(g) {
   const b = g.boss;
-  toast(g, inMeeting(g) ? '老板散会就过来！' : '老板气冲冲地出来了！', 2.2);
+  toast(g, inMeeting(g) ? '老板散会就过来！' : '老板急匆匆地出来了！', 2.2);
   // 被告过状，老板今天剩下的时间都盯着你：出门间隔变短
   b.watchMult = C.WATCH_INTERVAL_MULT;
   if (b.phase === 'home') { b.pendingUrgent = true; b.wait = 0; }
@@ -203,7 +203,7 @@ function updateJuan(g, dt) {
     if (j.s >= 100) {
       j.state = 'report'; j.t = 0; g.stats.reports++;
       g.events.push({ type: 'near', who: 'juan' });
-      toast(g, '卷王起身去找老板了！', 2.2);
+      toast(g, '同事起身去请老板了！', 2.2);
     }
   } else if (j.state === 'report') {
     j.t += dt;
@@ -290,11 +290,11 @@ function tutorialStep(g) {
         break;
       case '1:inspect':
         if (g.boss.phase === 'home') tu.step = 'resume';
-        else if (g.hands === 'keyboard') g.hint = { text: '在工作就安全。等老板检查完离开…', target: null };
+        else if (g.hands === 'keyboard') g.hint = { text: '你在忙，老板不会打扰。等他走开…', target: null };
         break;
       case '1:resume':
         if (g.hands === 'phone' || g.hands === 'toPhone') g.tut = null;
-        else g.hint = { text: '老板走了，点「继续摸鱼」', target: 'toggle' };
+        else g.hint = { text: '老板走了，点「继续休息」', target: 'toggle' };
         break;
 
       // 周二：保洁阿姨（假警报）
@@ -308,7 +308,7 @@ function tutorialStep(g) {
         break;
       case '2:release':
         if (handsSafe(g) || !g.peek) { g.tut = null; g.frozen = false; }
-        else g.hint = { text: '是保洁阿姨，她不会走过来。\n松开手指，继续摸鱼', target: null };
+        else g.hint = { text: '是保洁阿姨，她不会走过来。\n松开手指，继续休息', target: null };
         break;
 
       // 周三：卷王
@@ -318,13 +318,13 @@ function tutorialStep(g) {
       case '3:peek':
         if (g.peek === 'side') tu.step = 'explain';
         else if (handsSafe(g)) { g.tut = null; g.frozen = false; }
-        else g.hint = { text: '卷王好像在盯着你…\n按住「看旁边」', target: 'side' };
+        else g.hint = { text: '旁边的同事好像想找你聊…\n按住「看旁边」', target: 'side' };
         break;
       case '3:explain':
         if (!g.peek || handsSafe(g)) {
           g.tut = null; g.frozen = false;
-          toast(g, '切回工作演一会儿，怀疑就会下降', 3);
-        } else g.hint = { text: '他的怀疑满了就会去找老板告状。\n切回工作演一会儿，怀疑就会下降', target: null };
+          toast(g, '切回工作忙一会儿，他就不来打扰了', 3);
+        } else g.hint = { text: '劲头满了，他就去请老板一起来开会。\n切回工作忙一会儿，劲头就会下降', target: null };
         break;
 
       // 周四：HR 从身后来
@@ -339,11 +339,11 @@ function tutorialStep(g) {
       case '4:switch':
         if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
         else if (g.peek !== 'back') tu.step = 'peek';
-        else g.hint = { text: '是 HR，她要走到你身后检查！\n手指滑到「切回工作」再松手', target: 'toggle' };
+        else g.hint = { text: '是 HR，她要来找你填表！\n手指滑到「切回工作」再松手', target: 'toggle' };
         break;
       case '4:wait':
         if (g.hr.phase === 'home') g.tut = null;
-        else if (g.hands === 'keyboard') g.hint = { text: '她只会留下反光，不会有影子。\n等她检查完离开…', target: null };
+        else if (g.hands === 'keyboard') g.hint = { text: '她只会留下反光，不会有影子。\n等她走开…', target: null };
         break;
 
       // 周五：IT 流量
@@ -351,8 +351,8 @@ function tutorialStep(g) {
         if (g.traffic >= C.WIFI_WARN && g.boss.phase === 'home') { tu.step = 'act'; g.frozen = true; }
         break;
       case '5:act':
-        if (handsSafe(g)) { g.tut = null; g.frozen = false; toast(g, '不摸鱼的时候，流量会慢慢降下来', 3); }
-        else g.hint = { text: '右上角的 Wi-Fi 变黄了：流量太大，IT 快发现了！\n先切回工作，流量会慢慢降下来', target: 'toggle' };
+        if (handsSafe(g)) { g.tut = null; g.frozen = false; toast(g, '不用手机的时候，会慢慢凉下来', 3); }
+        else g.hint = { text: '右上角的手机变黄了：有点发烫！\n先切回工作，放一放就凉了', target: 'toggle' };
         break;
     }
   }
@@ -462,7 +462,7 @@ function revive(g) {
   // 抓你的那个人（老板或 HR）转身离开
   const w = g.walkers.find(x => x.kind === by) || g.boss;
   w.phase = 'return'; w.node = 3; w.wait = returnStep(w);
-  toast(g, w.kind === 'hr' ? '"我刚在查资料。" HR 意味深长地走了' : '"我刚在查资料。" 老板将信将疑地走了', 2.4);
+  toast(g, w.kind === 'hr' ? '"再歇一会儿。" HR 点点头，先走了' : '"再歇一会儿。" 老板点点头，先走了', 2.4);
   return true;
 }
 

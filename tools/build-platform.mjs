@@ -44,21 +44,38 @@ async function game(language, clean) {
     }
   });
 }
+async function previousConfig(name) {
+  try { return JSON.parse(await readFile(join(out,name),'utf8')); }
+  catch (err) { if (err.code === 'ENOENT') return {}; throw err; }
+}
+const priorProject = wx ? await previousConfig('project.config.json') : {};
+const priorPrivate = wx ? await previousConfig('project.private.config.json') : {};
 const first = await game('zh',true);
 if (poki) await game('en',false);
 if (wx) {
   const {default: sharp} = await import('sharp');
-  await sharp(join(out,'assets/office-map.webp')).jpeg({quality:88}).toFile(join(out,'assets/office-map.jpg'));
+  await sharp(await readFile(join(out,'assets/office-map.webp'))).jpeg({quality:88}).toFile(join(out,'assets/office-map.jpg'));
   await unlink(join(out,'assets/office-map.webp'));
   const bindings = 'window self document navigator location screen performance Image HTMLImageElement HTMLCanvasElement HTMLElement HTMLVideoElement CanvasRenderingContext2D WebGLRenderingContext WebGL2RenderingContext Event CustomEvent XMLHttpRequest localStorage URLSearchParams requestAnimationFrame cancelAnimationFrame fetch'.split(' ');
   for (const chunk of first.output.filter(entry=>entry.type==='chunk')) {
     await write(chunk.fileName,'(function(globalThis){const {'+bindings.join(',')+'}=globalThis;\n'+chunk.code+'\n})(require("./adapter.js").host);');
   }
   await bundle({entryPoints:[join(root,'src/hosts/install-wechat.js')],bundle:true,platform:'neutral',format:'cjs',minify:true,target:'es2019',outfile:join(out,'adapter.js')});
-  await write('assets/game.js','// Resource package\n');
-  await write('game.js', 'wx.loadSubpackage({name:"resources",success:function(){require("./app.js")},fail:function(){wx.showModal({title:"资源加载失败",content:"请重新打开游戏。",showCancel:false})}});');
-  await json('game.json',{deviceOrientation:'portrait',subpackages:[{name:'resources',root:'assets/'}]});
-  await json('project.config.json',{appid:process.env.WECHAT_APPID || 'touristappid',projectname:'带薪摸鱼',compileType:'game',miniprogramRoot:'./',setting:{es6:false,minified:true}});
+  // Keep the simulator's startup independent of the subpackage service.
+  for (const name of await readdir(join(out,'assets'))) {
+    const path = join(out,'assets',name);
+    const original = await readFile(path);
+    const image = sharp(original);
+    const packed = name.endsWith('.png')
+      ? await image.png({palette:true,quality:85}).toBuffer()
+      : await image.jpeg({quality:67,mozjpeg:true}).toBuffer();
+    if (packed.length < original.length) await writeFile(path,packed);
+  }
+  await write('game.js', 'wx.onError(function(error){console.error(error);wx.showModal({title:"游戏启动异常",content:String(error).slice(0,350),showCancel:false})});require("./app.js");');
+  await json('game.json',{deviceOrientation:'portrait'});
+  await json('project.config.json',{projectname:'熬到六点',compileType:'game',miniprogramRoot:'./',setting:{es6:false,minified:true},...priorProject,appid:process.env.WECHAT_APPID || priorProject.appid || 'touristappid'});
+  if (Object.keys(priorPrivate).length) await json('project.private.config.json',priorPrivate);
+
 } else {
   let html = template;
   const style = html.match(/<style>([\s\S]*?)<\/style>/);
@@ -85,15 +102,14 @@ async function collect(dir) {
   for (const f of await readdir(dir,{withFileTypes:true})) {
     const path=join(dir,f.name);
     if (f.isDirectory()) await collect(path);
-    else entries[relative(out,path).split('\\').join('/')] = new Uint8Array(await readFile(path));
+    else if (f.name !== 'project.private.config.json') entries[relative(out,path).split('\\').join('/')] = new Uint8Array(await readFile(path));
   }
 }
 await collect(out);
 if (wx) {
-  for (const isAsset of [false,true]) {
-    const bytes=Object.entries(entries).filter(([name])=>name.startsWith('assets/')===isAsset).reduce((n,[,v])=>n+v.length,0);
-    if (bytes>4*1024*1024) throw Error('WeChat package exceeds the 4 MiB project budget');
-  }
+  const bytes = Object.values(entries).reduce((sum,file)=>sum+file.length,0);
+  if (bytes > 4*1024*1024) throw Error('WeChat main package exceeds 4 MiB: '+bytes);
+
 }
 const zip=zipSync(entries,{level:6});
 if (xhs && zip.length>10*1024*1024) throw Error('Xiaohongshu zip exceeds 10 MiB');

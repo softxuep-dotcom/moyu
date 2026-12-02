@@ -1,15 +1,16 @@
-// 带薪摸鱼 —— 流程、输入、存档（Phaser 版；原 js/main.js 的逻辑原样搬过来）
+// 熬到六点 —— 流程、输入、存档（Phaser 版；原 js/main.js 的逻辑原样搬过来）
 // 老板键已移除：手机上切到别的应用游戏就会自动暂停，效果一样，而且双指老板键容易误触。
 import { CONFIG as C, LEVELS } from './logic/config.js';
 import { Game as G } from './logic/game.js';
 import * as R from './ui/render.js';
 import { screenDims } from './engine/layout.js';
 import { getRenderScale } from './engine/displayResolution.js';
+import { addRecord } from './logic/records.js';
 
 // ---------- 存档（只存本机） ----------
 import { portal, readSave, persistSave, setPlaying, commercialBreak, switchLanguage } from './platform.js';
 function defaultSave() {
-  return { unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, coins: 0, salary: 0, vibrate: true, sound: true };
+  return { unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, records: {}, coins: 0, salary: 0, vibrate: true, sound: true };
 }
 function loadSave() {
   try {
@@ -29,7 +30,8 @@ export function createApp(scene, P) {
   mute(false);
   let adPending = false;
   const app = {
-    screen: 'cover',       // cover | menu | intro | play | result
+    screen: 'cover',       // cover | menu | intro | play | result | settings | rank
+    rankDay: 0, lastRecord: null, // 战绩榜当前看哪一天；刚上榜的那一局
     levelIndex: 0, activity: null, game: null, seed: null,
     overlay: null,         // null | pause | hidden | countdown
     countdown: 0,
@@ -61,20 +63,23 @@ export function createApp(scene, P) {
   function goResult() {
     const g = app.game, lv = g.lv;
     const stars = G.stars(g), win = g.result === 'win';
-    let coins = 0;
+    let coins = 0, rank = 0;
     if (win) {
       coins = C.COIN_CLEAR + Math.floor(g.moyu - lv.target) + (stars === 3 ? C.COIN_3STAR : 0);
       save.coins += coins;
       save.cleared[lv.day] = true;
       save.stars[lv.day] = Math.max(save.stars[lv.day] || 0, stars);
       save.unlocked = Math.max(save.unlocked, Math.min(LEVELS.length, app.levelIndex + 2));
+      rank = addRecord(save, lv.day, { score: g.moyu, stars, act: g.act.id, time: Date.now() });
+      app.rankDay = app.levelIndex;
     }
+    app.lastRecord = rank ? { day: lv.day, rank } : null;
     writeSave();
     app.result = {
       result: g.result, stars, moyu: g.moyu, target: lv.target, levelName: lv.name,
       minutes: Math.round(g.moyuSeconds * C.GAME_MINUTES / C.DAY_SECONDS),
       closeCalls: g.stats.closeCalls, falseAlarms: g.stats.falseAlarms, revived: g.reviveUsed,
-      coins, hasNext: win && app.levelIndex + 1 < LEVELS.length, income: 0,
+      coins, rank, hasNext: win && app.levelIndex + 1 < LEVELS.length, income: 0,
     };
     updateIncome();
     app.screen = 'result';
@@ -93,9 +98,9 @@ export function createApp(scene, P) {
   // ---------- 分享 / 月薪 ----------
   function shareText() {
     const r = app.result;
-    let s = r.levelName + ' · 带薪摸鱼 ' + r.minutes + ' 分钟';
+    let s = r.levelName + ' · 带薪休息 ' + r.minutes + ' 分钟';
     if (save.salary > 0) s += ' = 白赚 ¥' + r.income.toFixed(1);
-    return s + ' · 险些被抓 ' + r.closeCalls + ' 次';
+    return s + ' · 差点被叫走 ' + r.closeCalls + ' 次';
   }
   function copyShare() {
     const s = shareText();
@@ -132,6 +137,7 @@ export function createApp(scene, P) {
       try { await commercialBreak(mute); } finally { adPending = false; }
     }
     if (id.indexOf('day:') === 0) { goIntro(+id.slice(4)); return; }
+    if (id.indexOf('rank:') === 0) { app.rankDay = +id.slice(5); return; }
     if (id.indexOf('act:') === 0) { app.activity = id.slice(4); return; }
     switch (id) {
       case 'cover': goMenu(); break;
@@ -144,13 +150,14 @@ export function createApp(scene, P) {
       case 'retry': startPlay(); break;
       case 'next': goIntro(app.levelIndex + 1); break;
       case 'settings': app.screen = 'settings'; break;
+      case 'rank': app.screen = 'rank'; break;
       case 'language': switchLanguage(); break;
       case 'sound': save.sound = !save.sound; mute(false); writeSave(); break;
       case 'salary': askSalary(); break;
       case 'copy': copyShare(); break;
       case 'vibrate': save.vibrate = !save.vibrate; writeSave(); break;
       case 'reset':
-        const reset = () => { save = defaultSave(); mute(false); writeSave(); };
+        const reset = () => { save = defaultSave(); app.rankDay = 0; app.lastRecord = null; mute(false); writeSave(); };
         if (portal === 'wechat') globalThis.wx.showModal({ title: '清空所有存档？', success: r => { if (r.confirm) reset(); } });
         else if (window.confirm('清空所有存档？')) reset();
         break;
@@ -307,6 +314,7 @@ export function createApp(scene, P) {
     switch (app.screen) {
       case 'cover': R.drawCover(P, app, d, app.time); break;
       case 'settings': R.drawSettings(P, app, save, d); break;
+      case 'rank': R.drawRank(P, app, save, d); break;
       case 'menu': R.drawMenu(P, app, save, d); break;
       case 'intro': R.drawIntro(P, app, LEVELS[app.levelIndex], app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
       case 'play':

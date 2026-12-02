@@ -405,7 +405,7 @@ export function drawPlay(P, app, g, d, time) {
   const L = layoutFor(d, g.lv);
   const view = L.view;
   fullRect(P, d, COL.bg);
-  P.translate(d.playOx, 0);
+  P.translate(d.ox, 0);
 
   if (g.peek === 'front') drawFront(P, g, view);
   else if (g.peek === 'side') drawSide(P, g, view);
@@ -426,12 +426,8 @@ export function drawPlay(P, app, g, d, time) {
   P.translate(0, 0);
   P.rect(0, 0, d.W, view.y, COL.bg);
   P.rect(0, view.y + view.h, d.W, d.H - view.y - view.h, COL.bg);
-  P.translate(d.playOx, 0);
+  P.translate(d.ox, 0);
   drawHUD(P, app, g, L);
-  if (L.wide) {
-    P.box(810, L.ctrlTop - 175, 680, 550, 24, COL.panel, COL.line, 3);
-    P.text('看向哪里？', 1150, L.ctrlTop - 86, 44, COL.ink, 'center', true);
-  }
   drawControls(P, app, g, L);
   drawToasts(P, g, view);
   drawHint(P, g, L, d, time);
@@ -542,7 +538,7 @@ function drawHint(P, g, L, d, time) {
     }
   }
   // 指向按钮时放在按钮上方；其他情况放在画面上部，不挡住正在看的人
-  const by = L.wide ? L.view.y + 100 : (h.target === 'phone' || !r) ? L.view.y + 100 : L.ctrlTop - 110;
+  const by = (h.target === 'phone' || !r) ? L.view.y + 100 : L.ctrlTop - 110;
   const n = h.text.split('\n').length;
   const bh = 40 + n * 46;
   P.box(50, by - bh / 2, 650, bh, 26, '#FFFFFF', COL.amber, 4);

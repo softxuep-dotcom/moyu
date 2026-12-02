@@ -2,8 +2,6 @@
 // 游戏画面：顶栏贴安全区上沿，按钮贴安全区下沿，多出来的高度先给中间的游戏画面，再给按钮。
 // 其他页面（日历、开场、结算、被抓…）是 750×1334 的一块，在安全区里垂直居中，背景铺满全屏。
 
-import { portal } from '../platform.js';
-
 export const BASE_W = 750;
 export const BASE_H = 1334;
 
@@ -27,9 +25,7 @@ export function screenDims(scene) {
   const mini = globalThis.__MOYU_MINIGAME__;
   const safe = mini?.info.safeArea;
   const ins = safe ? {top: Math.max(safe.top, mini.capsule?.bottom || 0), bottom: Math.max(0, window.innerHeight - safe.bottom)} : cssInsets();
-  const wide = portal === 'poki' && W >= 1550 && W > H;
-  const playOx = Math.round((W - (wide ? 1500 : BASE_W)) / 2);
-  return { W, H, wide, playOx, ox: Math.round((W - BASE_W) / 2), safeTop: ins.top * k, safeBottom: ins.bottom * k };
+  return { W, H, ox: Math.round((W - BASE_W) / 2), safeTop: ins.top * k, safeBottom: ins.bottom * k };
 }
 
 // 750×1334 的整块页面在安全区里居中时的上边距
@@ -58,15 +54,6 @@ export function playLayout(d, lv) {
   const n = lv.peeks.length, gap = 20, total = 630;
   const w = (total - gap * (n - 1)) / n;
   lv.peeks.forEach((p, i) => { L.peeks[p] = { x: 60 + i * (w + gap), y: peekY, w, h: peekH }; });
-  if (d.wide) {
-    L.wide = true;
-    view.h = Math.min(1100, d.H - view.y - 40);
-    L.ctrlTop = Math.round(d.H * 0.43);
-    for (const rect of [...Object.values(L.peeks), L.toggle]) {
-      rect.x += 775;
-      rect.y += L.ctrlTop - ctrlTop;
-    }
-  }
   return L;
 }
 

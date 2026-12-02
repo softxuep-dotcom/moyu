@@ -161,7 +161,7 @@ export function createApp(scene, P) {
   const pointers = new Map();
   function playLayout() { return R.layoutFor(dims(), app.game.lv); }
   // 游戏画面里按钮的坐标是"内容列"坐标（x 相对 750 宽的内容列）
-  function toContent(p) { return { x: p.x - dims().playOx, y: p.y }; }
+  function toContent(p) { return { x: p.x - dims().ox, y: p.y }; }
 
   function pointerDown(pt) {
     const ptr = { x: pt.x, y: pt.y, sx: pt.x, sy: pt.y, st: performance.now(), role: null, btn: null };

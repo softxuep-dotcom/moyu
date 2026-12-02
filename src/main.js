@@ -4,7 +4,7 @@ import Phaser from 'phaser';
 import { MainScene } from './scenes/MainScene.js';
 import { installDisplayResolution } from './engine/displayResolution.js';
 
-import { initPlatform } from './platform.js';
+import { initPlatform, portal } from './platform.js';
 
 async function boot() {
   await initPlatform();
@@ -20,7 +20,7 @@ async function boot() {
     antialiasGL: (Number(window.devicePixelRatio) || 1) < 2,
     input: { activePointers: 3, ...(mini ? {mouse: false, touch: {capture: true}} : {}) },
     scale: {
-      mode: Phaser.Scale.EXPAND,
+      mode: portal === 'poki' ? Phaser.Scale.FIT : Phaser.Scale.EXPAND,
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
     scene: [MainScene],

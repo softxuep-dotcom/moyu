@@ -38,9 +38,8 @@ SOURCES = {
     # ---- 第二批 ----
     "r4": "职场男职员三连姿态.png",
     "b3": "侧身专注办公.png",
-    "b3_2": "眼镜后的警觉侧目.png",
-    "b3_3": "办公室侧目举手机.png",
-    "b3_4": "空置的办公室转椅.png",
+    "b3_2": "侧身凝视的打字员工.png",
+    "b3_3": "办公桌前直视镜头的年轻职员.png",
     "r5": "R5职场HR四姿态角色图.png",
     "b4": "空荡办公室与关闭后门.png",
     "b4_open": "办公室半掩木门露出走廊一角.png",
@@ -49,6 +48,8 @@ SOURCES = {
     "r6": "耳机IT小哥与红色飙升图表.png",
     "e5": "IT向老板展示飙升流量图.png",
     "p2": "三联屏像素游戏合集.png",
+    # ---- 第三批 ----
+    "e8": "微笑员工递上文件山.png",
 }
 
 
@@ -241,10 +242,10 @@ def main():
     # P2 小游戏画面（周六"打小游戏"用）
     m["games"] = [save_jpg(p, "p2_%d.jpg" % i, 80) for i, p in enumerate(slice_panels(load("p2", "RGB"), screen_aspect))]
 
-    # ---- B3 看旁边：B3-1 是底图，另外三张只截卷王变了的那一块来贴 ----
+    # ---- B3 看旁边：B3-1 是底图，斜眼、看着你两张只截同事变了的那一块来贴 ----
     b3, _ = crop_view(load("b3", "RGB"))
     m["b3"] = {"src": save_jpg(b3, "b3.jpg"), "w": b3.width, "h": b3.height, "patches": {}}
-    for key, state in (("b3_2", "look"), ("b3_3", "phone"), ("b3_4", "empty")):
+    for key, state in (("b3_2", "look"), ("b3_3", "stare")):
         var, _ = crop_view(load(key, "RGB").resize(load("b3", "RGB").size))
         ys, xs = np.nonzero(diff_dense(b3, var))
         pad = 10
@@ -269,7 +270,7 @@ def main():
     m["b4_face"] = {"src": save_png(face, "b4_face.png"), "w": face.width, "h": face.height}
 
     # ---- 事件画面 ----
-    for key in ("e1", "e4", "e5"):
+    for key in ("e1", "e4", "e5", "e8"):
         im = load(key, "RGB").resize((1024, 1024), Image.LANCZOS)
         m[key] = {"src": save_jpg(im, key + ".jpg"), "w": 1024, "h": 1024}
     e2 = load("e2")

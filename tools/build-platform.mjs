@@ -1,7 +1,7 @@
 import { build } from 'vite';
 import { build as bundle } from 'esbuild';
 import { zipSync } from 'fflate';
-import { readdir, readFile, writeFile, copyFile, unlink } from 'node:fs/promises';
+import { readdir, readFile, writeFile, copyFile, unlink, rm } from 'node:fs/promises';
 import { resolve, relative, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -50,7 +50,8 @@ async function previousConfig(name) {
 }
 const priorProject = wx ? await previousConfig('project.config.json') : {};
 const priorPrivate = wx ? await previousConfig('project.private.config.json') : {};
-const first = await game('zh',true);
+if (wx) await rm(join(out,'sfx'),{recursive:true,force:true}); // 微信包不清空目录，删掉的音效会残留
+const first = await game('zh',!wx);
 if (poki) await game('en',false);
 if (wx) {
   const {default: sharp} = await import('sharp');
@@ -115,3 +116,4 @@ const zip=zipSync(entries,{level:6});
 if (xhs && zip.length>10*1024*1024) throw Error('Xiaohongshu zip exceeds 10 MiB');
 await writeFile(out+'.zip',zip);
 console.log(target+'.zip: '+zip.length+' bytes');
+

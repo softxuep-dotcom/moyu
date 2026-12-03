@@ -1,4 +1,4 @@
-// 规则测试：周四到周六的教学流程、开会、IT 过场、HR 抓人与复活、打小游戏、HR 不投影。
+// 规则测试：周三到周五的教学、同事随机看你、停电、第 7 天以后、HR 抓人与复活、打小游戏、HR 不投影、脚步时机、战绩榜。
 // 用法：node tools/test_rules.mjs .
 import { Game as G } from '../src/logic/game.js';
 import { CONFIG as C, LEVELS } from '../src/logic/config.js';
@@ -20,50 +20,70 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
   }
   check('周四教学走完', !g.tut && g.state === 'play', log.join(' > '));
 }
-// 周五教学
+// 周三教学：同事一定会看过来，按提示做能走完
 {
-  const g = G.create(4, { seed: 4, tutorial: true }); g.hr.wait = 999; const log = []; let last = '';
-  for (let i = 0; i < 60 * 60 && g.state === 'play' && g.tut; i++) {
-    const st = g.tut.step; if (st !== last) { log.push(st + '@' + g.t.toFixed(1) + ' 流量' + g.traffic.toFixed(0) + (g.frozen ? '*' : '')); last = st; }
+  const g = G.create(2, { seed: 4, tutorial: true }); const log = []; let last = '';
+  for (let i = 0; i < 60 * 80 && g.state === 'play' && g.tut; i++) {
+    const st = g.tut.step; if (st !== last) { log.push(st + '@' + g.t.toFixed(1) + (g.frozen ? '*' : '')); last = st; }
     if (i % 120 === 0) G.phoneInput(g, 'swipe');
-    if (g.boss.node >= 2 && g.hands === 'phone') G.toggleHands(g);
-    if (g.boss.phase === 'home' && g.hands === 'keyboard' && !g.frozen && st !== 'act') G.toggleHands(g);
-    if (st === 'act') G.toggleHands(g);
+    if (st === 'peek' && !g.peek) G.startPeek(g, 'side');
+    if (st === 'switch') { G.endPeek(g); G.toggleHands(g); }
+    if (st === 'wait-juan') { if (g.boss.node >= 2 && g.hands === 'phone') G.toggleHands(g); if (g.boss.phase === 'home' && g.hands === 'keyboard') G.toggleHands(g); }
     G.update(g, DT);
   }
-  check('周五教学走完', !g.tut, log.join(' > '));
+  check('周三教学走完', !g.tut && g.state === 'play', log.join(' > '));
 }
-// 周五开会：30–60 秒老板不出门
+// 周五教学：停电 → 看前方 → 松开
 {
-  let outDuring = 0, runs = 0;
-  for (let seed = 1; seed <= 30; seed++) {
-    const g = G.create(4, { seed, tutorial: false }); g.hands = 'keyboard';
-    let leftAt = [];
-    for (let i = 0; i < 60 * 120 && g.state === 'play'; i++) {
-      const before = g.boss.phase; G.update(g, DT);
-      if (before === 'home' && g.boss.phase === 'out') leftAt.push(g.t);
-    }
-    runs++; outDuring += leftAt.filter(t => t >= 30 && t < 60).length;
+  const g = G.create(4, { seed: 4, tutorial: true }); g.hr.wait = 999; g.juan.t = 999; const log = []; let last = '';
+  for (let i = 0; i < 60 * 80 && g.state === 'play' && g.tut; i++) {
+    const st = g.tut.step; if (st !== last) { log.push(st + '@' + g.t.toFixed(1) + (g.frozen ? '*' : '')); last = st; }
+    if (i % 120 === 0) G.phoneInput(g, 'swipe');
+    if (st === 'peek' && !g.peek) G.startPeek(g, 'front');
+    if (st === 'release') G.endPeek(g);
+    if (st === 'wait-dark') { if (g.boss.node >= 2 && g.hands === 'phone') G.toggleHands(g); if (g.boss.phase === 'home' && g.hands === 'keyboard') G.toggleHands(g); }
+    G.update(g, DT);
   }
-  check('周五 15:00–16:00 老板没出过门', outDuring === 0, '30 局里开会时段出门次数 ' + outDuring);
+  check('周五教学走完', !g.tut && g.state === 'play', log.join(' > '));
 }
-// IT 打电话：过场期间世界暂停，之后老板紧急出门
+// 同事：最后一刻拿着手机就输，在工作就没事；看完至少隔 interval[0] 秒；没有影子和声音
 {
-  const g = G.create(4, { seed: 7, tutorial: false });
-  g.boss.wait = 999; if (g.hr) g.hr.wait = 999; if (g.cleaner) g.cleaner.wait = 999; g.juan.cfg = Object.assign({}, g.juan.cfg, { up: 0 });
-  let i = 0; while (!g.cutscene && i++ < 60 * 60) { if (i % 60 === 0) G.phoneInput(g, 'swipe'); G.update(g, DT); }
-  const t0 = g.t; for (let k = 0; k < 30; k++) G.update(g, DT);
-  check('手机过热触发过场', i < 60 * 60 && g.stats.itCalls === 1, '用时 ' + t0.toFixed(1) + ' 秒');
-  check('过场期间游戏时间不走', g.t === t0);
-  for (let k = 0; k < 120; k++) G.update(g, DT);
-  const inMeet = G.inMeeting(g);
-  check('过场后老板被叫来（开会中就等散会）', inMeet ? g.boss.pendingUrgent : (g.boss.phase === 'out' && g.boss.urgent), 't=' + g.t.toFixed(1) + ' 开会=' + inMeet + ' pending=' + g.boss.pendingUrgent);
-  while (G.inMeeting(g) || (g.boss.phase === 'home' && g.t < 70)) { G.update(g, DT); if (g.state !== 'play') break; }
-  check('散会后老板紧急出门', g.boss.phase !== 'home' && g.boss.tripUrgent, 't=' + g.t.toFixed(1) + ' ' + g.boss.phase);
+  const quiet = g => { g.boss.wait = 9999; g.cleaner.wait = 9999; return g; };
+  let g = quiet(G.create(2, { seed: 1 })); const cfg = g.juan.cfg; const marks = {};
+  while (g.state === 'play') { G.update(g, DT); if (!marks[g.juan.state]) marks[g.juan.state] = g.t; if (G.shadowLevel(g) || g.events.some(e => e.type === 'arrive')) marks.leak = true; }
+  check('同事：看完还在休息就输', g.caught && g.caught.by === 'juan' && Math.abs(g.t - (cfg.firstDelay + cfg.squint + cfg.stare)) < 0.1 && !marks.leak, 't=' + g.t.toFixed(2));
+  G.revive(g);
+  check('同事：继续一次后转回去', g.state === 'play' && g.juan.state === 'seat' && g.juan.t >= cfg.interval[0]);
+  g = quiet(G.create(2, { seed: 1 })); while (g.juan.state !== 'stare') G.update(g, DT);
+  G.toggleHands(g); while (g.juan.state === 'stare') G.update(g, DT);
+  check('同事：看完时在工作就没事', g.state === 'play' && g.juan.t >= cfg.interval[0], 't=' + g.juan.t.toFixed(1));
+}
+// 停电：第 20 秒开始、停够时长、一天一次；期间没有影子
+for (const [li, dur] of [[4, 45], [5, 45], [9, 75]]) {
+  const g = G.create(li, { seed: 3 }); g.hr.wait = 9999; g.juan.t = 9999; g.cleaner.wait = 9999; g.hands = 'keyboard';
+  let on = [], off = [], leak = 0, lit = 0;
+  while (g.state === 'play') {
+    const was = G.isDark(g); g.events.length = 0; G.update(g, DT); g.hands = 'keyboard';
+    if (!was && G.isDark(g)) on.push(g.t); if (was && !G.isDark(g)) off.push(g.t);
+    if (G.isDark(g) && G.shadowLevel(g) > 0) leak++;
+    if (!G.isDark(g) && G.shadowLevel(g) > 0) lit++;
+  }
+  check('停电：' + LEVELS[li].name + ' 第 20 秒起停 ' + dur + ' 秒', on.length === 1 && off.length === 1 && Math.abs(on[0] - 20) < 0.1 && Math.abs(off[0] - on[0] - dur) < 0.1 && !leak && lit > 0, on.map(x => x.toFixed(1)) + ' → ' + off.map(x => x.toFixed(1)));
+}
+// 第 7 天以后：顺序、所有事件都在、越来越难、过关线合理
+{
+  const m = d => LEVELS[d - 1].mods.join('+'), sat = LEVELS[5], L = LEVELS.slice(6);
+  check('天数：第 7–10 天各加一项', [7, 8, 9, 10].map(m).join() === 'boss,juan,hr,dark' && LEVELS[9].dark.dur === 75);
+  check('天数：之后两项、三项、全部', m(11) === 'boss+juan' && [11, 12, 13, 14, 15, 16].every(d => LEVELS[d - 1].mods.length === 2) && [17, 18, 19, 20].every(d => LEVELS[d - 1].mods.length === 3) && LEVELS[20].mods.length === 4 && LEVELS.length === 36 && LEVELS[35].mods.length === 4, '共 ' + LEVELS.length + ' 天');
+  check('天数：只有点名的项比周六难', LEVELS[6].boss.interval[0] < sat.boss.interval[0] && LEVELS[6].juan.interval[0] === sat.juan.interval[0] && LEVELS[7].juan.interval[0] < sat.juan.interval[0] && LEVELS[8].hr.interval[0] < sat.hr.interval[0] && LEVELS[8].boss.interval[0] === sat.boss.interval[0]);
+  check('天数：所有事件都在、同事看完至少隔 10 秒', L.every(l => l.boss && l.juan && l.hr && l.dark && l.cleaner && l.peeks.length === 3 && l.juan.interval[0] >= 10));
+  let ok = true; for (let i = 15; i < L.length; i++) ['boss', 'juan', 'hr'].forEach(k => { if (L[i][k].interval[0] > L[i - 15][k].interval[0]) ok = false; }); L.forEach((l, i) => { if (i >= 15 && l.dark.dur < L[i - 15].dark.dur) ok = false; });
+  check('天数：下一轮不比上一轮轻松', ok);
+  check('天数：三条线递增、天号连续', L.every((l, i) => l.day === i + 7 && l.target === l.stars[0] && l.stars[0] < l.stars[1] && l.stars[1] < l.stars[2] && l.stars[0] > 20), '第 7 天 ' + L[0].stars + '，最后一天 ' + L[L.length - 1].stars);
 }
 // 被 HR 抓 → 复活 → HR 离开
 {
-  const g = G.create(3, { seed: 3, tutorial: false }); g.boss.wait = 999; g.cleaner.wait = 999; g.juan.cfg = Object.assign({}, g.juan.cfg, { up: 0 });
+  const g = G.create(3, { seed: 3, tutorial: false }); g.boss.wait = 999; g.cleaner.wait = 999; g.juan.t = 999;
   while (g.state === 'play') G.update(g, DT);
   check('被 HR 抓到', g.caught && g.caught.by === 'hr', g.caught && g.caught.by);
   G.revive(g);
@@ -75,14 +95,26 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
   for (let k = 0; k < 60; k++) G.update(g, DT);
   const a = g.moyu; G.phoneInput(g, 'holdStart'); for (let k = 0; k < 60; k++) G.update(g, DT);
   const b = g.moyu; G.phoneInput(g, 'holdEnd'); for (let k = 0; k < 60; k++) G.update(g, DT);
-  check('打小游戏：松手不涨、按住 1.2/秒', a < 0.01 && Math.abs(b - a - 1.2) < 0.05 && Math.abs(g.moyu - b) < 0.01, [a, b, g.moyu].map(x => x.toFixed(2)).join(' / '));
+  check('打小游戏：松手不涨、按住 1.1/秒', a < 0.01 && Math.abs(b - a - 1.1) < 0.05 && Math.abs(g.moyu - b) < 0.01, [a, b, g.moyu].map(x => x.toFixed(2)).join(' / '));
 }
-// HR 不在桌上投影、也不震动；反光只在她靠近时出现
+// HR 不在桌上投影，只有反光
 {
   const g = G.create(3, { seed: 5, tutorial: false }); g.boss.wait = 999; g.cleaner.wait = 999; g.hands = 'keyboard';
-  let maxShadow = 0, refl = 0, hrNear = 0;
-  for (let i = 0; i < 60 * 60; i++) { G.update(g, DT); maxShadow = Math.max(maxShadow, G.shadowLevel(g)); refl = Math.max(refl, G.reflectLevel(g)); hrNear += g.events.filter(e => e.type === 'near' && e.who === 'hr').length; g.events.length = 0; }
-  check('HR 不投影、不震动、有反光', maxShadow === 0 && hrNear === 0 && refl > 0, 'shadow ' + maxShadow + ' refl ' + refl);
+  let maxShadow = 0, refl = 0;
+  for (let i = 0; i < 60 * 60; i++) { G.update(g, DT); maxShadow = Math.max(maxShadow, G.shadowLevel(g)); refl = Math.max(refl, G.reflectLevel(g)); }
+  check('HR 不投影、有反光', maxShadow === 0 && refl > 0, 'shadow ' + maxShadow + ' refl ' + refl);
+}
+// 脚步声（arrive）：只在人已经走到桌前、玩家在工作时才有；走近、被叫走、阿姨、同事都没有
+for (const li of [1, 3, 5]) {
+  const g = G.create(li, { seed: 7, tutorial: false }); g.hands = 'keyboard'; const who = {}; let early = 0, n = 0;
+  while (g.state === 'play') {
+    g.events.length = 0; G.update(g, DT); g.hands = 'keyboard';
+    for (const e of g.events) { if (e.type === 'near') early++; if (e.type !== 'arrive') continue; n++; who[e.who] = 1; const w = g.walkers.find(x => x.kind === e.who); if (w.phase !== 'inspect' || w.node !== 4) early++; }
+  }
+  check('脚步只在到桌前且安全时：' + LEVELS[li].name, n > 0 && early === 0 && !who.cleaner && !who.juan && (li === 1 || who.hr), '响了 ' + n + ' 次 ' + Object.keys(who));
+  const h = G.create(li, { seed: 7, tutorial: false }); let bad = 0; if (h.juan) h.juan.t = 9999;
+  while (h.state === 'play') { h.events.length = 0; G.update(h, DT); if (h.events.some(e => e.type === 'arrive')) bad++; }
+  check('被叫走时没有脚步：' + LEVELS[li].name, h.state === 'caught' && bad === 0, h.caught && h.caught.by);
 }
 // 战绩榜：按分数排、同分先到在前、只留 10 条、各天分开、坏存档不报错
 {

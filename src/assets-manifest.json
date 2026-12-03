@@ -59,24 +59,17 @@
   "patches": {
    "look": {
     "src": "assets/b3_look.jpg",
-    "x": 469,
-    "y": 436,
-    "w": 211,
-    "h": 296
+    "x": 189,
+    "y": 236,
+    "w": 512,
+    "h": 545
    },
-   "phone": {
-    "src": "assets/b3_phone.jpg",
-    "x": 282,
-    "y": 437,
-    "w": 490,
-    "h": 543
-   },
-   "empty": {
-    "src": "assets/b3_empty.jpg",
-    "x": 126,
-    "y": 248,
-    "w": 647,
-    "h": 784
+   "stare": {
+    "src": "assets/b3_stare.jpg",
+    "x": 89,
+    "y": 233,
+    "w": 762,
+    "h": 832
    }
   },
   "partitionTop": 1048
@@ -114,6 +107,11 @@
  },
  "e5": {
   "src": "assets/e5.jpg",
+  "w": 1024,
+  "h": 1024
+ },
+ "e8": {
+  "src": "assets/e8.jpg",
   "w": 1024,
   "h": 1024
  },

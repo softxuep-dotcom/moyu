@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>音效试听</title>
+<style>
+  :root { --bg: #f4e5d1; --panel: #fff5e7; --ink: #473a35; --sub: #705d54; --line: #b8a18c; --teal: #497461; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "PingFang SC", "Microsoft YaHei", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 150px; }
+  h1 { font-size: 26px; margin: 0 0 6px; }
+  p { margin: 0 0 20px; color: var(--sub); }
+  section { background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  .opts { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 10px; padding: 8px 14px; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; }
+  button.on { background: var(--teal); border-color: var(--teal); color: #fff; }
+  button.bad.on { background: #a85436; border-color: #a85436; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--panel); border-top: 2px solid var(--line); padding: 12px 16px; }
+  footer div { max-width: 760px; margin: 0 auto; display: flex; gap: 12px; align-items: center; }
+  #sum { flex: 1; min-width: 0; font-size: 14px; color: var(--sub); overflow-wrap: anywhere; user-select: text; }
+  @media (max-width: 480px) { footer div { flex-direction: column; align-items: stretch; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>音效试听</h1>
+  <p>点一下就播放，并选中它。全都不满意就点“都不行”。选完点底部的复制，把那行字发给 Claude。</p>
+  <div id="list"></div>
+</main>
+<footer><div><span id="sum"></span><button id="copy">复制结果</button></div></footer>
+<script>
+const rows = /*DATA*/[];
+const pick = {}; rows.forEach(r => { pick[r.name] = r.pick; });
+let audio = null;
+const list = document.getElementById('list');
+function play(src) { if (audio) audio.pause(); audio = new Audio(src); audio.play().catch(() => {}); }
+function summary() { return rows.filter(r => r.opts.length > 1).map(r => r.label + '=' + pick[r.name]).join('，'); }
+function render() {
+  list.innerHTML = '';
+  for (const r of rows) {
+    const s = document.createElement('section'), h = document.createElement('h2'), box = document.createElement('div');
+    h.textContent = r.label; box.className = 'opts';
+    for (const o of r.opts) {
+      const b = document.createElement('button');
+      b.textContent = '▶ ' + o.k + ' ' + o.desc; b.className = pick[r.name] === o.k ? 'on' : '';
+      b.setAttribute('aria-pressed', pick[r.name] === o.k);
+      b.onclick = () => { pick[r.name] = o.k; play(o.src); render(); };
+      box.append(b);
+    }
+    if (r.opts.length > 1) for (const [k, label] of [['都不行', '都不行'], ['不要', '不要声音']]) {
+      const b = document.createElement('button');
+      b.textContent = label; b.className = 'bad' + (pick[r.name] === k ? ' on' : '');
+      b.onclick = () => { pick[r.name] = k; render(); };
+      box.append(b);
+    }
+    s.append(h, box); list.append(s);
+  }
+  document.getElementById('sum').textContent = summary();
+}
+document.getElementById('copy').onclick = async e => {
+  const btn = e.target;
+  try { await navigator.clipboard.writeText(summary()); btn.textContent = '已复制'; }
+  catch { const r = document.createRange(); r.selectNodeContents(document.getElementById('sum')); const g = getSelection(); g.removeAllRanges(); g.addRange(r); btn.textContent = '已选中，按 Ctrl+C'; }
+  setTimeout(() => { btn.textContent = '复制结果'; }, 2000);
+};
+render();
+</script>
+</body>
+</html>

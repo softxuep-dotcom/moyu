@@ -1,6 +1,6 @@
 // 熬到六点 —— 流程、输入、存档（Phaser 版；原 js/main.js 的逻辑原样搬过来）
 // 老板键已移除：手机上切到别的应用游戏就会自动暂停，效果一样，而且双指老板键容易误触。
-import { CONFIG as C, LEVELS } from './logic/config.js';
+import { CONFIG as C, LEVELS, DAYS_PER_PAGE } from './logic/config.js';
 import { Game as G } from './logic/game.js';
 import * as R from './ui/render.js';
 import { screenDims } from './engine/layout.js';
@@ -9,13 +9,20 @@ import { addRecord } from './logic/records.js';
 
 // ---------- 存档（只存本机） ----------
 import { portal, readSave, persistSave, setPlaying, commercialBreak, switchLanguage } from './platform.js';
+import { initSound, unlockSound, playSound, muteSound, pauseSound, soundState } from './sound.js';
 function defaultSave() {
-  return { unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, records: {}, coins: 0, salary: 0, vibrate: true, sound: true };
+  return { unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, records: {}, coins: 0, salary: 0, sound: true };
 }
 function loadSave() {
   try {
     const raw = readSave();
-    if (raw) return Object.assign(defaultSave(), JSON.parse(raw));
+    if (raw) {
+      const s = Object.assign(defaultSave(), JSON.parse(raw));
+      // 以前打通周六的存档：直接解锁后面新增的日子
+      const top = Math.max(0, ...Object.keys(s.cleared).filter(k => s.cleared[k]).map(Number));
+      s.unlocked = Math.min(LEVELS.length, Math.max(s.unlocked, top + 1));
+      return s;
+    }
   } catch (e) { /* 隐私模式等情况读不到，直接用默认 */ }
   return defaultSave();
 }
@@ -26,13 +33,14 @@ export function createApp(scene, P) {
   let save = loadSave();
   const writeSave = () => { try { persistSave(JSON.stringify(save)); } catch (e) { /* 写不进去就算了 */ } };
 
-  const mute = ad => { if (scene.sound) scene.sound.mute = ad || !save.sound; };
+  const mute = ad => { if (scene.sound) scene.sound.mute = ad || !save.sound; muteSound(ad || !save.sound); };
   mute(false);
+  initSound();
   let adPending = false;
   const app = {
     screen: 'cover',       // cover | menu | intro | play | result | settings | rank
     rankDay: 0, lastRecord: null, // 战绩榜当前看哪一天；刚上榜的那一局
-    levelIndex: 0, activity: null, game: null, seed: null,
+    levelIndex: 0, page: 0, activity: null, game: null, seed: null,
     overlay: null,         // null | pause | hidden | countdown
     countdown: 0,
     buttons: [], pressedId: null,
@@ -48,15 +56,19 @@ export function createApp(scene, P) {
   };
 
   // ---------- 流程 ----------
-  function goMenu() { app.screen = 'menu'; app.game = null; app.overlay = null; }
+  // 日历翻到：刚玩的那一天所在的周；刚打开游戏时是最新解锁的那一周
+  function goMenu() {
+    app.page = Math.floor((app.game || app.screen === 'intro' ? app.levelIndex : app.screen === 'settings' || app.screen === 'rank' ? app.page * DAYS_PER_PAGE : save.unlocked - 1) / DAYS_PER_PAGE);
+    app.screen = 'menu'; app.game = null; app.overlay = null; }
+  const curLevel = () => LEVELS[app.levelIndex];
   function goIntro(i) {
     app.levelIndex = i;
-    const lv = LEVELS[i];
+    const lv = curLevel();
     if (lv.activities.indexOf(app.activity) < 0) app.activity = lv.activities[0];
     app.screen = 'intro'; app.overlay = null;
   }
   function startPlay(replayTutorial = false) {
-    const lv = LEVELS[app.levelIndex];
+    const lv = curLevel();
     app.game = G.create(app.levelIndex, { activity: app.activity, tutorial: replayTutorial || !save.tutSeen[lv.day], seed: app.seed });
     app.screen = 'play'; app.overlay = null; app.ui.dragOverToggle = false;
   }
@@ -77,12 +89,13 @@ export function createApp(scene, P) {
     writeSave();
     app.result = {
       result: g.result, stars, moyu: g.moyu, target: lv.target, levelName: lv.name,
-      minutes: Math.round(g.moyuSeconds * C.GAME_MINUTES / C.DAY_SECONDS),
+      minutes: Math.round(g.moyuSeconds * C.GAME_MINUTES / G.daySeconds(g)),
       closeCalls: g.stats.closeCalls, falseAlarms: g.stats.falseAlarms, revived: g.reviveUsed,
-      coins, rank, hasNext: win && app.levelIndex + 1 < LEVELS.length, income: 0,
+      coins, rank, hasNext: win && app.levelIndex + 1 < LEVELS.length, allClear: win && app.levelIndex + 1 === LEVELS.length, income: 0,
     };
     updateIncome();
     app.screen = 'result';
+    playSound(win ? 'win' : 'lazy');
   }
   function updateIncome() {
     if (app.result) app.result.income = app.result.minutes * (save.salary / 21.75 / 8 / 60);
@@ -92,7 +105,7 @@ export function createApp(scene, P) {
     app.ui.dragOverToggle = false;
     app.overlay = 'pause';
   }
-  function startCountdown(n) { app.overlay = 'countdown'; app.countdown = n || C.RESUME_COUNTDOWN; }
+  function startCountdown(n) { app.overlay = 'countdown'; app.countdown = n || C.RESUME_COUNTDOWN; if (app.game) processEvents(app.game); playSound('count'); }
   function flash(text) { app.flash = { text, t: 2 }; }
 
   // ---------- 分享 / 月薪 ----------
@@ -132,11 +145,13 @@ export function createApp(scene, P) {
 
   async function onButton(id) {
     if (adPending) return;
+    if (id !== 'sound') playSound('tap');
     if (portal === 'poki' && (id === 'next' || id === 'retry')) {
       adPending = true; setPlaying(false);
       try { await commercialBreak(mute); } finally { adPending = false; }
     }
     if (id.indexOf('day:') === 0) { goIntro(+id.slice(4)); return; }
+    if (id.indexOf('page:') === 0) { app.page += +id.slice(5); return; }
     if (id.indexOf('rank:') === 0) { app.rankDay = +id.slice(5); return; }
     if (id.indexOf('act:') === 0) { app.activity = id.slice(4); return; }
     switch (id) {
@@ -150,12 +165,11 @@ export function createApp(scene, P) {
       case 'retry': startPlay(); break;
       case 'next': goIntro(app.levelIndex + 1); break;
       case 'settings': app.screen = 'settings'; break;
-      case 'rank': app.screen = 'rank'; break;
+      case 'rank': if (C.SHOW_RANK) app.screen = 'rank'; break;
       case 'language': switchLanguage(); break;
-      case 'sound': save.sound = !save.sound; mute(false); writeSave(); break;
+      case 'sound': save.sound = !save.sound; mute(false); playSound('tap'); writeSave(); break;
       case 'salary': askSalary(); break;
       case 'copy': copyShare(); break;
-      case 'vibrate': save.vibrate = !save.vibrate; writeSave(); break;
       case 'reset':
         const reset = () => { save = defaultSave(); app.rankDay = 0; app.lastRecord = null; mute(false); writeSave(); };
         if (portal === 'wechat') globalThis.wx.showModal({ title: '清空所有存档？', success: r => { if (r.confirm) reset(); } });
@@ -171,6 +185,7 @@ export function createApp(scene, P) {
   function toContent(p) { return { x: p.x - dims().ox, y: p.y }; }
 
   function pointerDown(pt) {
+    unlockSound();
     const ptr = { x: pt.x, y: pt.y, sx: pt.x, sy: pt.y, st: performance.now(), role: null, btn: null };
     pointers.set(pt.id, ptr);
     if (app.overlay === 'countdown') return;
@@ -258,6 +273,7 @@ export function createApp(scene, P) {
   // ---------- 切到后台自动暂停，回来倒计时 ----------
   function onHidden() {
     setPlaying(false);
+    pauseSound(true);
     if (app.screen === 'play' && app.game && app.game.state === 'play' && !app.overlay) {
       G.endPeek(app.game);
       G.phoneInput(app.game, 'holdEnd');
@@ -265,21 +281,20 @@ export function createApp(scene, P) {
       app.overlay = 'hidden';
     }
   }
-  function onVisible() { if (app.overlay === 'hidden') startCountdown(); }
+  function onVisible() { pauseSound(false); if (app.overlay === 'hidden') startCountdown(); }
 
   // ---------- 主循环 ----------
-  function vibrate(pattern) {
-    if (!save.vibrate) return;
-    try { if (navigator.vibrate && navigator.userActivation && navigator.userActivation.hasBeenActive) navigator.vibrate(pattern); } catch (e) { /* 不支持就算了 */ }
-  }
+  // 走近没有任何声音，只能看影子和反光。人已经走到桌前、你在工作（安全了）才响脚步，只添一点紧张感
   function processEvents(g) {
     for (const ev of g.events) {
-      if (ev.type === 'near') vibrate(35);
-      if (ev.type === 'caught') vibrate([60, 40, 120]);
+      if (ev.type === 'arrive') playSound(ev.who === 'hr' ? 'heels' : 'near');
+      else if (ev.type === 'work' || ev.type === 'rest' || ev.type === 'peek') playSound('tap');   // 切换、看一眼：普通按钮声
+      else if (ev.type === 'caught') playSound('caught');
+      else if (ev.type === 'star') playSound('star', { rate: [1, 1, 1.122, 1.26][ev.n] });
+      else playSound(ev.type);
     }
     g.events.length = 0;
   }
-
   function tick(dt) {
     setPlaying(!document.hidden && app.screen === 'play' && app.game?.state === 'play' && !app.overlay && !adPending);
     app.time += dt;
@@ -287,7 +302,9 @@ export function createApp(scene, P) {
     if (app.screen !== 'play' || !app.game) return;
     const g = app.game;
     if (app.overlay === 'countdown') {
+      const before = Math.ceil(app.countdown);
       app.countdown -= dt;
+      if (app.countdown > 0 && Math.ceil(app.countdown) < before) playSound('count');
       if (app.countdown <= 0) app.overlay = null;
       return;
     }
@@ -316,7 +333,7 @@ export function createApp(scene, P) {
       case 'settings': R.drawSettings(P, app, save, d); break;
       case 'rank': R.drawRank(P, app, save, d); break;
       case 'menu': R.drawMenu(P, app, save, d); break;
-      case 'intro': R.drawIntro(P, app, LEVELS[app.levelIndex], app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
+      case 'intro': R.drawIntro(P, app, curLevel(), app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
       case 'play':
         R.drawPlay(P, app, app.game, d, app.time);
         if (app.game.state === 'caught') R.drawCaught(P, app, app.game, d);
@@ -345,7 +362,7 @@ export function createApp(scene, P) {
   window.__MY = {
     app, G,
     get save() { return save; },
-    tick, draw, onButton,
+    tick, draw, onButton, sound: soundState,
     // 当前游戏画面的布局，以及逻辑坐标 → 网页坐标的换算（测试点击用）
     layout() { return app.game ? R.layoutFor(dims(), app.game.lv) : null; },
     toCss(x, y) {

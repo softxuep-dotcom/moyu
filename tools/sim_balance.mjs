@@ -6,19 +6,19 @@ import { Game as G } from '../src/logic/game.js';
 import { LEVELS } from '../src/logic/config.js';
 const DT = 1 / 60;
 const P = {
-  //        反应时间      走神概率/多花秒数   看旁边间隔      停电时看前方间隔
-  skilled:  { react: [0.5, 0.9], lapse: 0.05, slip: 1.2, side: [3.2, 4.8], dark: [2.0, 3.0], verify: true },
-  novice:   { react: [0.7, 1.2], lapse: 0.08, slip: 1.5, side: [4.5, 7.5], dark: [3.0, 4.5], verify: false },
-  careless: { react: [0.6, 1.0], lapse: 0.05, slip: 1.2, side: null, dark: null, verify: false },
+  //        反应时间      走神概率/多花秒数   看旁边间隔      停电时看前方间隔   刷视频每秒按几下
+  skilled:  { react: [0.5, 0.9], lapse: 0.05, slip: 1.2, side: [3.2, 4.8], dark: [2.0, 3.0], verify: true, tps: 6 },
+  novice:   { react: [0.7, 1.2], lapse: 0.08, slip: 1.5, side: [4.5, 7.5], dark: [3.0, 4.5], verify: false, tps: 4.5 },
+  careless: { react: [0.6, 1.0], lapse: 0.05, slip: 1.2, side: null, dark: null, verify: false, tps: 5 },
 };
 
-export function run(li, who, seed, act, revive) {
+export function run(li, who, seed, act, revive, tps) {
   const p = P[who];
   const g = G.create(li, { seed, activity: act, tutorial: false });
   let a = seed * 9973 + 17; const rnd = () => (a = (a * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
   const pick = r => r[0] + rnd() * (r[1] - r[0]);
   const delay = () => pick(p.react) + (rnd() < p.lapse ? p.slip : 0);
-  let now = 0, prevSh = 0, prevRf = 0, queue = [], peekUntil = -1, peekDir = null, swipeAt = 0, sideAt = 4, darkAt = 0, backAt = -1, hold = null, checked = false;
+  let now = 0, prevSh = 0, prevRf = 0, queue = [], peekUntil = -1, peekDir = null, tapAcc = 0, sideAt = 4, darkAt = 0, backAt = -1, hold = null, checked = false;
   const add = what => { if (!queue.some(q => q.what === what)) queue.push({ what, at: now + delay() }); };
   const look = dir => { peekDir = dir; G.startPeek(g, dir); peekUntil = now + 0.45; };
   while ((g.state === 'play' || (g.state === 'caught' && revive && !g.reviveUsed)) && now < 900) {
@@ -26,12 +26,13 @@ export function run(li, who, seed, act, revive) {
     now += DT;
     const sh = G.shadowLevel(g), rf = G.reflectLevel(g), onPhone = g.hands === 'phone';
     if (g.act.input === 'hold') { if (onPhone && !g.peek && !g.holding) G.phoneInput(g, 'holdStart'); }
-    else if (now >= swipeAt && onPhone && !g.peek) { G.phoneInput(g, 'swipe'); swipeAt = now + 2.2 + rnd() * 1.2; }
+    else if (g.act.input === 'tap' && onPhone && !g.peek) { tapAcc += DT * (tps || p.tps); while (tapAcc >= 1) { tapAcc--; G.phoneInput(g, 'tap'); } }
+    const free = g.act.input !== 'hold' || g.round < 0.3;   // 打小游戏：打完一局再抬头
     if (sh > prevSh + 1e-6) add('shadow');
     if (rf > prevRf + 1e-6 && onPhone) add('reflect');
     prevSh = sh; prevRf = rf;
-    if (onPhone && !g.peek && p.side && g.juan && now >= sideAt) { look('side'); sideAt = now + pick(p.side); }
-    else if (onPhone && !g.peek && p.dark && G.isDark(g) && now >= darkAt) { look('front'); darkAt = now + pick(p.dark); }
+    if (free && onPhone && !g.peek && p.side && g.juan && now >= sideAt) { look('side'); sideAt = now + pick(p.side); }
+    else if (free && onPhone && !g.peek && p.dark && G.isDark(g) && now >= darkAt) { look('front'); darkAt = now + pick(p.dark); }
     for (const q of queue.slice()) {
       if (now < q.at) continue;
       queue.splice(queue.indexOf(q), 1);

@@ -13,7 +13,7 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
   const g = G.create(3, { seed: 4, tutorial: true }); const log = []; let last = '';
   for (let i = 0; i < 60 * 60 && g.state === 'play' && g.tut; i++) {
     const st = g.tut.step; if (st !== last) { log.push(st + '@' + g.t.toFixed(1) + (g.frozen ? '*' : '')); last = st; }
-    if (i % 120 === 0) G.phoneInput(g, 'swipe');
+    if (i % 120 === 0) G.phoneInput(g, 'tap');
     if (st === 'peek' && !g.peek) G.startPeek(g, 'back');
     if (st === 'switch') { G.endPeek(g); G.toggleHands(g); }
     G.update(g, DT);
@@ -25,7 +25,7 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
   const g = G.create(2, { seed: 4, tutorial: true }); const log = []; let last = '';
   for (let i = 0; i < 60 * 80 && g.state === 'play' && g.tut; i++) {
     const st = g.tut.step; if (st !== last) { log.push(st + '@' + g.t.toFixed(1) + (g.frozen ? '*' : '')); last = st; }
-    if (i % 120 === 0) G.phoneInput(g, 'swipe');
+    if (i % 120 === 0) G.phoneInput(g, 'tap');
     if (st === 'peek' && !g.peek) G.startPeek(g, 'side');
     if (st === 'switch') { G.endPeek(g); G.toggleHands(g); }
     if (st === 'wait-juan') { if (g.boss.node >= 2 && g.hands === 'phone') G.toggleHands(g); if (g.boss.phase === 'home' && g.hands === 'keyboard') G.toggleHands(g); }
@@ -38,7 +38,7 @@ const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + n
   const g = G.create(4, { seed: 4, tutorial: true }); g.hr.wait = 999; g.juan.t = 999; const log = []; let last = '';
   for (let i = 0; i < 60 * 80 && g.state === 'play' && g.tut; i++) {
     const st = g.tut.step; if (st !== last) { log.push(st + '@' + g.t.toFixed(1) + (g.frozen ? '*' : '')); last = st; }
-    if (i % 120 === 0) G.phoneInput(g, 'swipe');
+    if (i % 120 === 0) G.phoneInput(g, 'tap');
     if (st === 'peek' && !g.peek) G.startPeek(g, 'front');
     if (st === 'release') G.endPeek(g);
     if (st === 'wait-dark') { if (g.boss.node >= 2 && g.hands === 'phone') G.toggleHands(g); if (g.boss.phase === 'home' && g.hands === 'keyboard') G.toggleHands(g); }
@@ -89,13 +89,30 @@ for (const [li, dur] of [[4, 45], [5, 45], [9, 75]]) {
   G.revive(g);
   check('复活后 HR 转身离开', g.hr.phase === 'return', g.hr.phase + ' node' + g.hr.node);
 }
-// 打小游戏：按住才涨，松手不涨
+// 三种休息方式的涨分（用户定的规则，数字不能错）
 {
-  const g = G.create(5, { seed: 2, activity: 'game', tutorial: false }); g.boss.wait = 999; g.hr.wait = 999; g.cleaner.wait = 999;
-  for (let k = 0; k < 60; k++) G.update(g, DT);
-  const a = g.moyu; G.phoneInput(g, 'holdStart'); for (let k = 0; k < 60; k++) G.update(g, DT);
-  const b = g.moyu; G.phoneInput(g, 'holdEnd'); for (let k = 0; k < 60; k++) G.update(g, DT);
-  check('打小游戏：松手不涨、按住 1.1/秒', a < 0.01 && Math.abs(b - a - 1.1) < 0.05 && Math.abs(g.moyu - b) < 0.01, [a, b, g.moyu].map(x => x.toFixed(2)).join(' / '));
+  const quiet = (act, li = 5) => { const g = G.create(li, { seed: 2, activity: act, tutorial: false }); for (const w of g.walkers) w.wait = 9999; if (g.juan) g.juan.t = 9999; if (g.dark) g.dark.done = true; return g; };
+  const wait = (g, s) => { for (let k = 0; k < Math.round(s * 60); k++) G.update(g, DT); };
+  const near = (a, b) => Math.abs(a - b) < 0.02;
+  // 打小游戏：按住几秒得几分
+  for (const [sec, pts] of [[2, 0], [2.9, 0], [3, 4.5], [5, 4.5], [6, 9], [7, 9], [9, 13.5]]) {
+    const g = quiet('game'); G.phoneInput(g, 'holdStart'); wait(g, sec); G.phoneInput(g, 'holdEnd'); wait(g, 1);
+    check('打小游戏：按住 ' + sec + ' 秒 = ' + pts, near(g.moyu, pts), g.moyu.toFixed(2));
+  }
+  { const g = quiet('game'); for (let i = 0; i < 2; i++) { G.phoneInput(g, 'holdStart'); wait(g, 2); G.phoneInput(g, 'holdEnd'); wait(g, 0.5); } check('打小游戏：2 秒 + 2 秒不累积', g.moyu === 0, String(g.moyu)); }
+  for (const [name, cut] of [['抬头', g => G.startPeek(g, 'front')], ['看旁边', g => G.startPeek(g, 'side')], ['看身后', g => G.startPeek(g, 'back')], ['切回工作', g => G.toggleHands(g)], ['松手', g => G.phoneInput(g, 'holdEnd')]]) {
+    const g = quiet('game'); G.phoneInput(g, 'holdStart'); wait(g, 4); cut(g); const a = g.moyu; G.endPeek(g); wait(g, 2);
+    check('打小游戏：第 4 秒' + name + '，到账的 4.5 不丢、剩下的白打、回来要重新按', near(a, 4.5) && near(g.moyu, 4.5) && g.round === 0 && !g.holding, g.moyu.toFixed(2));
+  }
+  { const g = quiet('game'); wait(g, 118); G.phoneInput(g, 'holdStart'); while (g.state === 'play') G.update(g, DT); check('打小游戏：下班时没打完的不算', g.moyu === 0, String(g.moyu)); }
+  // 刷视频：每下 0.22，没有上限，不按不涨
+  { const g = quiet('video'); wait(g, 5); check('刷视频：不按不涨', g.moyu === 0); for (let i = 0; i < 100; i++) { G.phoneInput(g, 'tap'); G.update(g, DT); } check('刷视频：按 100 下 = 22，连点没有上限', near(g.moyu, 22), g.moyu.toFixed(2)); const a = g.moyu; wait(g, 10); check('刷视频：停手就停', g.moyu === a); }
+  { const g = quiet('video'); G.startPeek(g, 'front'); G.phoneInput(g, 'tap'); const a = g.moyu; G.endPeek(g); G.toggleHands(g); G.phoneInput(g, 'tap'); wait(g, 1); G.phoneInput(g, 'tap'); G.toggleHands(g); G.phoneInput(g, 'tap'); check('刷视频：抬头、收手机、工作、掏手机时按都不算', a === 0 && g.moyu === 0, String(g.moyu)); }
+  { const g = quiet('video'); const c0 = g.contentIndex; for (let i = 0; i < 60; i++) { G.phoneInput(g, 'tap'); G.update(g, DT); } const c = g.contentIndex - c0; check('刷视频：狂按 1 秒画面最多换 3 次左右，分数全算', c <= 4 && c >= 2 && near(g.moyu, 13.2), c + ' 次 ' + g.moyu.toFixed(1)); }
+  { const g = quiet('video'); g.frozen = true; for (let i = 0; i < 50; i++) G.phoneInput(g, 'tap'); check('刷视频：教学暂停时按不算', g.moyu === 0); }
+  // 看小说：不点也涨，点了不多涨，抬头和工作时停
+  { const g = quiet('novel'); wait(g, 10); check('看小说：10 秒不点 = 9.5，自动翻页', near(g.moyu, 9.5) && g.page === 3, g.moyu.toFixed(2) + ' 第 ' + g.page + ' 页'); for (let i = 0; i < 60; i++) { G.phoneInput(g, 'tap'); G.update(g, DT); } check('看小说：狂点 1 秒不多涨', near(g.moyu, 10.45), g.moyu.toFixed(2)); }
+  { const g = quiet('novel'); G.startPeek(g, 'front'); wait(g, 2); const a = g.moyu; G.endPeek(g); wait(g, 1); const b = g.moyu; G.toggleHands(g); wait(g, 3); const c = g.moyu; G.toggleHands(g); wait(g, 0.5); const d = g.moyu; wait(g, 1); check('看小说：抬头 0、看 1 秒 0.95、工作 0、切到休息接着自动涨', a === 0 && near(b, 0.95) && near(c, b) && near(d, b) && near(g.moyu, b + 0.95), [a, b, c, d, g.moyu].map(x => x.toFixed(2)).join(' / ')); }
 }
 // HR 不在桌上投影，只有反光
 {

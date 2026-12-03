@@ -285,5 +285,15 @@
   "src": "assets/s2.jpg",
   "w": 1402,
   "h": 1122
+ },
+ "desk-shadow": {
+  "src": "assets/desk-shadow.png",
+  "w": 256,
+  "h": 213
+ },
+ "hr-reflection": {
+  "src": "assets/hr-reflection.png",
+  "w": 131,
+  "h": 144
  }
 }

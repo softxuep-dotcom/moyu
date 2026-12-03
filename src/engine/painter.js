@@ -4,8 +4,11 @@
 // 做法：每帧开始 begin()，按顺序调用 rect/box/text/image…，每次调用占用池里的下一个对象并给一个递增的深度，
 // 所以后画的盖在先画的上面；帧末 end() 把这一帧没用到的对象隐藏。连续的形状画进同一个 Graphics。
 import Phaser from 'phaser';
+import { lang } from '../text/index.js';
 
-export const FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
+export const FONT = lang === 'zh'
+  ? '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif'
+  : '"Nunito","Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif';
 
 const colorCache = new Map();
 // '#RRGGBB' / '#RGB' / 'rgba(r,g,b,a)' / 'rgb(r,g,b)' → { c: 0xRRGGBB, a }
@@ -114,9 +117,15 @@ export class Painter {
     this.measureCtx.font = (bold ? '600 ' : '400 ') + px + 'px ' + FONT;
     return this.measureCtx.measureText(str).width;
   }
-  // (x, y) 是文字基线中线；align: left | center | right。返回文字宽度
-  text(str, x, y, px, color, align, bold) {
+  // 字太长时缩小到能放进 maxW 的字号
+  fit(str, px, maxW, bold) {
+    const w = this.measure(str, px, bold);
+    return w > maxW ? Math.max(8, Math.floor(px * maxW / w)) : px;
+  }
+  // (x, y) 是文字基线中线；align: left | center | right。给了 maxW 就自动缩小。返回文字宽度
+  text(str, x, y, px, color, align, bold, maxW) {
     str = String(str);
+    if (maxW) px = this.fit(str, px, maxW, bold);
     this.cur = null;
     let t = this.tPool[this.ti];
     if (!t) {
@@ -141,8 +150,9 @@ export class Painter {
     return t.width;
   }
   // 多行文字，(x, cy) 是整段的垂直中心
-  lines(str, x, cy, px, color, align, bold, lh) {
+  lines(str, x, cy, px, color, align, bold, lh, maxW) {
     const arr = String(str).split('\n');
+    if (maxW) px = Math.min(...arr.map(l => this.fit(l, px, maxW, bold)));
     lh = lh || px * 1.45;
     const top = cy - (arr.length - 1) * lh / 2;
     arr.forEach((l, i) => this.text(l, x, top + i * lh, px, color, align, bold));

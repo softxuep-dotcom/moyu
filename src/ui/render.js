@@ -1,4 +1,5 @@
-import { portal } from '../platform.js';
+import { portal, FEATURES } from '../platform.js';
+import { t, num, lang, langs, langName } from '../text/index.js';
 // 熬到六点 —— 画面（Phaser 版）
 // 每帧按当前状态把整屏重画一遍（见 engine/painter.js）。坐标：x 在 750 宽的内容列里，y 是屏幕坐标。
 import { CONFIG as C, LEVELS, MODS, DAYS_PER_PAGE, ACTIVITIES, VIDEOS } from '../logic/config.js';
@@ -59,7 +60,20 @@ function drawImgCover(P, src, r) {
 }
 
 // ---------- 小工具 ----------
+// 文字限宽：中文版保持原样（0 = 不限），其他语言放不下就自动缩小
+const cap = w => (lang === 'zh' ? 0 : w);
 function pulse(time, speed) { return 0.5 + 0.5 * Math.sin(time * (speed || 6)); }
+// 宽屏的整页背景：两侧淡淡的办公室，中间一列保持纯色好读
+function pageBg(P, d) {
+  fullRect(P, d, COL.bg);
+  if (!FEATURES.sidePanels || d.ox < 60) return;
+  P.translate(0, 0);
+  P.setAlpha(0.35);
+  drawImgCover(P, M.s3.src, { x: 0, y: 0, w: d.W, h: d.H });
+  P.setAlpha(1);
+  P.rect(d.ox - 24, 0, 798, d.H, COL.bg);
+  P.rect(d.ox - 24, 0, 4, d.H, COL.line); P.rect(d.ox + 770, 0, 4, d.H, COL.line);
+}
 function fullRect(P, d, color) {
   const tx = P.tx, ty = P.ty;
   P.translate(0, 0); P.rect(0, 0, d.W, d.H, color); P.translate(tx, ty);
@@ -76,8 +90,9 @@ function button(P, app, id, r, label, opts) {
   P.lines(label, r.x + r.w / 2, r.y + r.h / 2 + (pressed ? 3 : 0), fit, opts.color || '#FFFFFF', 'center', true);
   if (app) app.buttons.push({ id, rect: { x: r.x + P.tx, y: r.y + P.ty, w: r.w, h: r.h } });
 }
-function pill(P, str, cx, cy, px, color, bg, border) {
+function pill(P, str, cx, cy, px, color, bg, border, minX, maxX) {
   const w = P.measure(str, px, true) + 40;
+  if (maxX && lang !== 'zh') cx = Math.max(minX + w / 2, Math.min(maxX - w / 2, cx));   // 外文长，别伸出地图
   P.box(cx - w / 2, cy - (px + 22) / 2, w, px + 22, (px + 22) / 2, bg, border, border ? 2 : 0);
   P.text(str, cx, cy, px, color, 'center', true);
 }
@@ -108,66 +123,86 @@ function drawPhone(P, g, view, off, withBg) {
 function freshPill(P, r, text, on, fresh) {
   const pw = Math.min(250, r.w - 30), px = r.x + (r.w - pw) / 2, py = r.y + r.h - 72;
   P.box(px, py, pw, 54, 14, 'rgba(40,35,32,0.75)');
-  P.text(text, r.x + r.w / 2, fresh != null ? py + 22 : py + 27, 22, on ? '#FFFFFF' : '#FCD9A8', 'center', true);
+  P.text(text, r.x + r.w / 2, fresh != null ? py + 22 : py + 27, 22, on ? '#FFFFFF' : '#FCD9A8', 'center', true, cap(pw - 16));
   if (fresh > 0) P.box(px + 12, py + 41, (pw - 24) * fresh, 6, 3, COL.teal);
 }
 
 function drawScreenContent(P, g, r) {
   if (g.act.input === 'hold') {
-    // 打小游戏：按住时三个小游戏轮流显示，松手就暗下来
-    const idx = g.holding ? Math.floor(g.t / 2) : g.contentIndex;
-    const src = M.games && M.games[idx % M.games.length];
+    // 打小游戏：一局一个画面；没按住就暗下来
+    const src = M.games && M.games[g.contentIndex % M.games.length];
     if (!src || !drawImgCover(P, src, r)) missing(P, r, 'P2');
     if (!g.holding) P.rect(r.x, r.y, r.w, r.h, 'rgba(0,0,0,0.45)');
-    freshPill(P, r, g.holding ? '+' + g.act.freshRate.toFixed(1) + ' / 秒' : '按住屏幕玩', g.holding, null);
-  } else {
-    const fresh = Math.max(0, g.act.freshTime - (g.t - g.lastInput)) / g.act.freshTime;
-    if (g.act.id === 'video') {
-      const src = M.videos && M.videos[g.contentIndex % M.videos.length];
-      if (!src || !drawImgCover(P, src, r)) {
-        const v = VIDEOS[g.contentIndex % VIDEOS.length];
-        P.rect(r.x, r.y, r.w, r.h, v.color);
-        P.lines(v.title, r.x + r.w / 2, r.y + r.h * 0.45, 30, COL.ink, 'center', true);
-      }
-    } else {
-      P.rect(r.x, r.y, r.w, r.h, '#FBF7EE');
-      P.text('第 ' + g.page + ' 页', r.x + r.w / 2, r.y + 40, 22, COL.sub, 'center', true);
-      const n = Math.floor((r.h - 150) / 30);
-      for (let i = 0; i < n; i++) {
-        const lw = (r.w - 50) * (0.55 + 0.45 * Math.abs(Math.sin((g.page * 13 + i) * 1.7)));
-        P.rect(r.x + 25, r.y + 75 + i * 30, lw, 10, '#D8D0BE');
-      }
+    else drawRound(P, r, g.round / g.act.roundTime);
+    if (g.holding) freshPill(P, r, t('fresh.round', { n: num(g.act.roundGain, 1) }), true, g.round / g.act.roundTime);
+    else freshPill(P, r, t(g.brokenT > 0 ? 'fresh.broken' : 'fresh.hold'), false, null);
+  } else if (g.act.input === 'tap') {
+    const src = M.videos && M.videos[g.contentIndex % M.videos.length];
+    if (!src || !drawImgCover(P, src, r)) {
+      const v = VIDEOS[g.contentIndex % VIDEOS.length];
+      P.rect(r.x, r.y, r.w, r.h, v.color);
+      P.lines(v.title, r.x + r.w / 2, r.y + r.h * 0.45, 30, COL.ink, 'center', true);
     }
-    freshPill(P, r, fresh > 0 ? '+' + g.act.freshRate.toFixed(1) + ' / 秒' : (g.act.id === 'video' ? '看完了 · 上滑' : '看完了 · 点击翻页'), fresh > 0, fresh);
+    const n = Game.tapsPerSecond(g);
+    freshPill(P, r, n ? t('fresh.rate', { n: num(n * g.act.perTap, 1) }) : t('fresh.tap'), n > 0, null);
+  } else {
+    P.rect(r.x, r.y, r.w, r.h, '#FBF7EE');
+    P.text(t('page', { n: g.page }), r.x + r.w / 2, r.y + 40, 22, COL.sub, 'center', true);
+    const n = Math.floor((r.h - 150) / 30);
+    for (let i = 0; i < n; i++) {
+      const lw = (r.w - 50) * (0.55 + 0.45 * Math.abs(Math.sin((g.page * 13 + i) * 1.7)));
+      P.rect(r.x + 25, r.y + 75 + i * 30, lw, 10, '#D8D0BE');
+    }
+    freshPill(P, r, t('fresh.rate', { n: num(g.act.rate, 2) }), true, 1 - g.readT / g.act.pageTime);
   }
+  drawPops(P, g, r);
   drawReflection(P, g, r);
+}
+
+// 打小游戏：这一局的进度圈，转满就到账
+function drawRound(P, r, k) {
+  const cx = r.x + r.w / 2, cy = r.y + 86, R = 44;
+  P.circle(cx, cy, R + 10, 'rgba(40,35,32,0.6)');
+  P.arc(cx, cy, R, 0, Math.PI * 2, 'rgba(255,255,255,0.25)', 11);
+  if (k > 0) P.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, k), '#7FD8B4', 11);
+}
+// 刷视频冒心、打小游戏打完一局冒分
+function drawPops(P, g, r) {
+  for (const p of g.pops) {
+    const k = p.t / 0.9;
+    P.setAlpha(k < 0.6 ? 1 : (1 - k) / 0.4);
+    if (p.round) {
+      const y = r.y + r.h * 0.42 - k * 70;
+      P.text('+' + num(g.act.roundGain, 1), r.x + r.w / 2 + 3, y + 3, 64, 'rgba(0,0,0,0.55)', 'center', true);
+      P.text('+' + num(g.act.roundGain, 1), r.x + r.w / 2, y, 64, '#FFFFFF', 'center', true);
+    } else {
+      const dx = Math.sin(p.k * 2.4) * 34 + Math.sin(k * 5 + p.k) * 8;
+      heart(P, r.x + r.w * 0.26 + dx, r.y + r.h * 0.72 - k * r.h * 0.42, 15 + (p.k % 3) * 3);
+    }
+  }
+  P.setAlpha(1);
+}
+function heart(P, x, y, s) {
+  const pts = [];
+  for (let i = 0; i < 28; i++) {
+    const a = Math.PI * 2 * i / 28;
+    pts.push([x + s * Math.pow(Math.sin(a), 3), y - s / 16 * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a))]);
+  }
+  P.poly(pts.map(([px, py]) => [x + (px - x) * 1.25, y + (py - y) * 1.25]), 'rgba(255,255,255,0.9)');
+  P.poly(pts, '#F0566B');
 }
 
 // HR 走到身后时，手机屏幕上映出一个模糊的人影（屏幕反光）
 function drawReflection(P, g, r) {
   const lvl = Game.reflectLevel(g);
   if (lvl <= 0) return;
-  const c = 'rgba(20,22,30,' + lvl + ')';
-  const cx = r.x + r.w * 0.62, cy = r.y + r.h * 0.3;
-  P.ellipse(cx, cy, r.w * 0.17, r.w * 0.2, c);
-  shoulderCap(P, cx, cy + r.w * 0.55, r.w * 0.4, r.w * 0.33, cy + r.w * 0.55, c);
+  const w = r.w * 0.56;
+  const sprite = M['hr-reflection'];
+  P.setAlpha(lvl);
+  P.image('hr-reflection', r.x + r.w * 0.39, r.y + r.h * 0.06, w, w * sprite.h / sprite.w);
+  P.setAlpha(1);
   P.poly([[r.x + r.w * 0.15, r.y], [r.x + r.w * 0.35, r.y], [r.x + r.w * 0.05, r.y + r.h * 0.6], [r.x - r.w * 0.15, r.y + r.h * 0.6]],
     'rgba(255,255,255,' + (lvl * 0.5) + ')');
-}
-
-// 椭圆在 yMax 以上的部分（肩膀的上半截），用多边形画
-function shoulderCap(P, cx, cy, rx, ry, yMax, color) {
-  const pts = [];
-  for (let i = 0; i <= 40; i++) {
-    const a = Math.PI + Math.PI * i / 40;
-    const x = cx + rx * Math.cos(a), y = cy + ry * Math.sin(a);
-    if (y <= yMax) pts.push([x, y]);
-  }
-  if (pts.length < 3) return;
-  const yEnd = Math.min(yMax, cy);
-  const w = rx * Math.sqrt(Math.max(0, 1 - Math.pow((yEnd - cy) / ry, 2)));
-  pts.unshift([cx - w, yEnd]); pts.push([cx + w, yEnd]);
-  P.poly(pts, color);
 }
 
 // ---------- 工作画面（通用表格），只生成一次贴图 ----------
@@ -181,8 +216,8 @@ const SHEET = (function () {
 export function sheetTexture(scene, w, h, res) {
   const key = 'sheet-' + Math.round(w) + 'x' + Math.round(h) + '@' + res.toFixed(2);
   if (scene.textures.exists(key)) return key;
-  const t = scene.textures.createCanvas(key, Math.round(w * res), Math.round(h * res));
-  const ctx = t.getContext();
+  const tex = scene.textures.createCanvas(key, Math.round(w * res), Math.round(h * res));
+  const ctx = tex.getContext();
   ctx.scale(res, res);
   const font = (px, b) => (b ? '600 ' : '400 ') + px + 'px "PingFang SC","Microsoft YaHei",sans-serif';
   ctx.fillStyle = '#4A4E57'; ctx.fillRect(0, 0, w, h);
@@ -213,9 +248,9 @@ export function sheetTexture(scene, w, h, res) {
   ctx.fillStyle = '#FFFFFF'; ctx.fillRect(ix + 70, iy + ih - 40, 90, 36);
   ctx.strokeStyle = '#D1D5DB'; ctx.lineWidth = 1; ctx.strokeRect(ix + 70, iy + ih - 40, 90, 36);
   ctx.textAlign = 'center'; ctx.font = font(18);
-  ctx.fillStyle = COL.ink; ctx.fillText('表1', ix + 115, iy + ih - 22);
-  ctx.fillStyle = COL.sub; ctx.fillText('表2', ix + 205, iy + ih - 22);
-  t.refresh();
+  ctx.fillStyle = COL.ink; ctx.fillText(t('sheet.1'), ix + 115, iy + ih - 22);
+  ctx.fillStyle = COL.sub; ctx.fillText(t('sheet.2'), ix + 205, iy + ih - 22);
+  tex.refresh();
   return key;
 }
 
@@ -235,7 +270,7 @@ function artPose(w) {
 
 function drawFront(P, g, view) {
   const f = fitOf('b2', view);
-  if (!drawBg(P, 'b2', f, view)) { missing(P, view, 'B2 看前方'); return; }
+  if (!drawBg(P, 'b2', f, view)) { missing(P, view, 'B2'); return; }
   // 只把开门图里门的那一块贴上来，拼出只开左门 / 只开右门 / 都开
   const patch = r => P.imageSub(M.b2_open.src, r.x, r.y, r.w, r.h, f.x(r.x), f.y(r.y), r.w * f.s, r.h * f.s);
   if (g.boss.node >= 1) patch(M.b2.doorL);
@@ -257,14 +292,14 @@ function drawFront(P, g, view) {
 // ---------- 看旁边（B3）：底图 + 只换同事那一块 ----------
 function drawSide(P, g, view) {
   const f = fitOf('b3', view);
-  if (!drawBg(P, 'b3', f, view)) { missing(P, view, 'B3 看旁边'); return; }
+  if (!drawBg(P, 'b3', f, view)) { missing(P, view, 'B3'); return; }
   const j = g.juan;
-  const look = { squint: ['look', '斜眼看过来'], stare: ['stare', '正看着你！'] }[j && j.state];
+  const look = { squint: ['look', t('look.squint')], stare: ['stare', t('look.stare')] }[j && j.state];
   const p = look && M.b3.patches[look[0]];
   if (p) P.image(p.src, f.x(p.x), f.y(p.y), p.w * f.s, p.h * f.s);
   // 状态标签放在隔板上
   const staring = !!j && j.state === 'stare';
-  pill(P, look ? look[1] : '专心工作', 375, f.y(M.b3.partitionTop) + 70, 30, staring ? '#FFFFFF' : COL.ink, staring ? COL.coral : COL.panel, COL.outline);
+  pill(P, look ? look[1] : t('look.work'), 375, f.y(M.b3.partitionTop) + 70, 30, staring ? '#FFFFFF' : COL.ink, staring ? COL.coral : COL.panel, COL.outline);
 }
 
 // ---------- 看身后（B4）：手机前置摄像头 ----------
@@ -275,7 +310,7 @@ function hrPose(w) { return w.phase === 'return' ? 3 : w.node === 4 ? 2 : w.node
 
 function drawBack(P, g, view) {
   const f = fitOf('b4', view);
-  if (!drawBg(P, 'b4', f, view)) { missing(P, view, 'B4 看身后'); return; }
+  if (!drawBg(P, 'b4', f, view)) { missing(P, view, 'B4'); return; }
   const d = M.b4.door;
   if (g.hr && g.hr.node >= 1) P.imageSub(M.b4_open.src, d.x, d.y, d.w, d.h, f.x(d.x), f.y(d.y), d.w * f.s, d.h * f.s);
   const w = g.hr;
@@ -288,23 +323,18 @@ function drawBack(P, g, view) {
   P.image('vignette', view.x, view.y, view.w, view.h);
   P.box(view.x + 14, view.y + 14, view.w - 28, view.h - 28, 36, null, 'rgba(255,255,255,0.7)', 3);
   P.circle(52, view.y + 50, 9, '#E24B4A');
-  P.text('前置摄像头', 70, view.y + 51, 20, '#FFFFFF', 'left', true);
+  P.text(t('cam'), 70, view.y + 51, 20, '#FFFFFF', 'left', true);
 }
 
 // ---------- 周边预兆 ----------
 // 桌面上的人影（像定调效果图那样投在 B1 桌面上），坐标写在原布局里再换算
-const DESK_SHADOW = { head: [547, 175, 125, 140], neck: [457, 277, 181], shoulder: [547, 446, 372, 204] };
 function drawDeskShadow(P, view, lvl) {
   const f = fitOf('b1', view);
-  const deskBottom = f.y(M.b1.deskBottom);
-  const sh = DESK_SHADOW;
-  [[1.12, 0.35], [1.05, 0.35], [1, 0.45]].forEach(([k, a]) => {
-    const c = 'rgba(70,40,15,' + (lvl * a * 1.6) + ')';
-    P.ellipse(f.x(sh.head[0]), f.y(sh.head[1]), sh.head[2] * f.s * k, sh.head[3] * f.s * k, c);
-    const nw = sh.neck[2] * f.s * k;
-    P.rect(f.x(sh.head[0]) - nw / 2, f.y(sh.neck[1]), nw, deskBottom - f.y(sh.neck[1]), c);
-    shoulderCap(P, f.x(sh.shoulder[0]), f.y(sh.shoulder[1]), sh.shoulder[2] * f.s * k, sh.shoulder[3] * f.s * k, deskBottom, c);
-  });
+  const h = 310 + lvl * 155;
+  const w = h * 1.55;
+  P.setAlpha(lvl);
+  P.image('desk-shadow', f.x(547 - w / 2), f.y(M.b1.deskBottom - h), w * f.s, h * f.s);
+  P.setAlpha(1);
 }
 
 function drawPeripheral(P, g, view, onDesk) {
@@ -314,22 +344,20 @@ function drawPeripheral(P, g, view, onDesk) {
     // 工作画面：人影投在表格上沿
     P.setAlpha(lvl);
     P.image('grad-v', view.x, view.y, view.w, 320);
+    P.image('desk-shadow', 220, view.y, 310, 150);
     P.setAlpha(1);
-    const c = 'rgba(20,22,30,' + Math.min(0.85, lvl * 1.3) + ')';
-    P.circle(375, view.y + 40, 62, c);
-    shoulderCap(P, 375, view.y + 150, 190, 60, view.y + 150, c);
   }
 }
 
 // ---------- 小地图（开场、复盘） ----------
 const MAPBOX = {
-  office: [20, 20, 180, 80, '老板办公室'],
-  far: [235, 20, 180, 80, '走廊（远）'],
-  pantry: [450, 20, 180, 80, '茶水间'],
-  near: [235, 160, 180, 80, '走廊（近）'],
-  desk: [235, 300, 180, 80, '你的工位'],
-  juan: [450, 300, 180, 80, '同事'],
-  back: [20, 300, 180, 80, '后门'],
+  office: [20, 20, 180, 80, t('map.office')],
+  far: [235, 20, 180, 80, t('map.far')],
+  pantry: [450, 20, 180, 80, t('map.pantry')],
+  near: [235, 160, 180, 80, t('map.near')],
+  desk: [235, 300, 180, 80, t('map.desk')],
+  juan: [450, 300, 180, 80, t('map.juan')],
+  back: [20, 300, 180, 80, t('map.back')],
 };
 const MAPTOK = {
   boss: { 0: [110, 74], 1: [196, 74], 2: [290, 74], 3: [290, 214], 4: [290, 354] },
@@ -366,20 +394,20 @@ function drawMap(P, ox, oy, sc, d, highlight) {
     if (highlight === 'cleaner') {
       P.line(X(305), Y(255), X(345), Y(285), COL.coral, 6 * sc);
       P.line(X(345), Y(255), X(305), Y(285), COL.coral, 6 * sc);
-      P.text('不会过来', X(360), Y(270), Math.round(22 * sc), COL.coral, 'left', true);
+      P.text(t('map.stops'), X(360), Y(270), Math.round(22 * sc), COL.coral, 'left', true);
     }
   }
   const tok = (pos, color, ch) => {
     P.circle(X(pos[0]), Y(pos[1]), 22 * sc, color, '#FFFFFF', 3);
     P.text(ch, X(pos[0]), Y(pos[1]), Math.round(21 * sc), '#FFFFFF', 'center', true);
   };
-  tok(MAPTOK.you, COL.teal, '你');
-  if (d.cleaner) tok(MAPTOK.cleaner[d.cleaner.node] || MAPTOK.cleaner[0], '#6F93B5', '姨');
+  tok(MAPTOK.you, COL.teal, t('tok.you'));
+  if (d.cleaner) tok(MAPTOK.cleaner[d.cleaner.node] || MAPTOK.cleaner[0], '#6F93B5', t('tok.cleaner'));
   if (d.juan) {
-    tok(MAPTOK.juan.seat, COL.purple, '同');
+    tok(MAPTOK.juan.seat, COL.purple, t('tok.juan'));
   }
-  if (d.hr) tok(MAPTOK.hr[d.hr.node] || MAPTOK.hr[0], '#4A4E69', 'HR');
-  tok(MAPTOK.boss[d.boss.node] || MAPTOK.boss[0], COL.coral, '老');
+  if (d.hr) tok(MAPTOK.hr[d.hr.node] || MAPTOK.hr[0], '#4A4E69', t('mod.hr'));
+  tok(MAPTOK.boss[d.boss.node] || MAPTOK.boss[0], COL.coral, t('tok.boss'));
 }
 
 // ---------- 游戏画面 ----------
@@ -409,6 +437,8 @@ export function drawPlay(P, app, g, d, time) {
   P.translate(0, 0);
   P.rect(0, 0, d.W, view.y, COL.bg);
   P.rect(0, view.y + view.h, d.W, d.H - view.y - view.h, COL.bg);
+  if (d.ox > 0) { P.rect(0, view.y, d.ox, view.h, COL.bg); P.rect(d.ox + W, view.y, d.W - d.ox - W, view.h, COL.bg); }
+  if (FEATURES.sidePanels && d.ox >= 330) drawSidePanels(P, g, d);
   P.translate(d.ox, 0);
   drawHUD(P, app, g, L);
   drawControls(P, app, g, L);
@@ -425,8 +455,8 @@ function drawHUD(P, app, g, L) {
   const day = g.lv.name + '  ' + hh + ':' + String(mm).padStart(2, '0');
   P.text(day, 40, y0 + 55, 36, COL.ink, 'left', true);
   const x1 = Math.max(330, 64 + P.measure(day, 36, true));
-  if (Game.isDark(g)) P.text('停电 还剩 ' + Math.ceil(Game.darkLeft(g)) + ' 秒', x1, y0 + 57, 24, COL.coral, 'left', true);
-  else P.text('下班 18:00', x1, y0 + 57, 24, COL.sub, 'left');
+  if (Game.isDark(g)) P.text(t('hud.dark', { n: Math.ceil(Game.darkLeft(g)) }), x1, y0 + 57, 24, COL.coral, 'left', true, cap(570 - x1));
+  else P.text(t('hud.off'), x1, y0 + 57, 24, COL.sub, 'left', false, cap(570 - x1));
   const pz = L.pause;
   P.box(pz.x, pz.y, pz.w, pz.h, 18, '#E6E1D5');
   P.box(pz.x + 27, pz.y + 20, 10, 34, 3, COL.ink);
@@ -443,32 +473,64 @@ function drawHUD(P, app, g, L) {
     P.rect(Math.min(x, bx + bw - 3), by - 6, 3, bh + 12, COL.ink);
     P.text('★', Math.min(x, bx + bw - 10), by - 16, 16, g.moyu >= v ? COL.amber : COL.faint, 'center');
   });
-  P.text('放松 ' + Math.floor(g.moyu) + ' / ' + g.lv.target, 710, by + bh / 2, 28, COL.ink, 'right', true);
+  P.text(t('hud.score', { n: Math.floor(g.moyu), max: g.lv.target }), 710, by + bh / 2, 28, COL.ink, 'right', true, cap(150));
+}
+
+// 宽屏两侧：左边按键，右边这一关要提防谁
+function drawSidePanels(P, g, d) {
+  const w = Math.min(560, d.ox - 80), lx = (d.ox - w) / 2, rx = d.W - d.ox + (d.ox - w) / 2;
+  const panel = (x, title, rows, draw) => {
+    const rh = 104, h = 120 + rows.length * rh, y = Math.round((d.H - h) / 2);
+    P.box(x, y, w, h, 28, COL.panel, COL.line, 3);
+    P.text(title, x + w / 2, y + 60, 46, COL.ink, 'center', true, w - 40);
+    rows.forEach((r, i) => draw(r, x, y + 120 + i * rh + rh / 2 - 8));
+  };
+  const keys = [['↑', t('peek.front')]];
+  if (g.lv.peeks.includes('side')) keys.push(['→', t('peek.side')]);
+  if (g.lv.peeks.includes('back')) keys.push(['←', t('peek.back')]);
+  keys.push([t('keys.space'), t('keys.toggle')], ['↓', t('keys.use')], [t('keys.esc'), t('keys.pause')]);
+  panel(lx, t('keys.title'), keys, ([k, label], x, cy) => {
+    P.box(x + 30, cy - 36, 140, 72, 16, '#FFFFFF', COL.outline, 3);
+    P.text(k, x + 100, cy, 34, COL.ink, 'center', true, 120);
+    P.lines(label, x + 194, cy, label.includes('\n') ? 32 : 36, COL.ink, 'left', true, 38, w - 214);
+  });
+  const cues = ['boss'];
+  if (g.cleaner) cues.push('cleaner');
+  if (g.juan) cues.push('juan');
+  if (g.hr) cues.push('hr');
+  if (g.dark) cues.push('dark');
+  const color = { boss: COL.coral, cleaner: COL.blue, juan: COL.purple, hr: '#4A4E69', dark: COL.ink };
+  const name = { boss: 'who.boss', cleaner: 'who.cleaner', juan: 'who.juan', hr: 'mod.hr', dark: 'mod.dark' };
+  panel(rx, t('cues.title'), cues, (k, x, cy) => {
+    P.circle(x + 54, cy, 18, color[k]);
+    P.text(t(name[k]), x + 92, cy - 22, 36, COL.ink, 'left', true, w - 120);
+    P.text(t('cues.' + k), x + 92, cy + 22, 30, COL.sub, 'left', false, w - 120);
+  });
 }
 
 function drawControls(P, app, g, L) {
-  const peekName = { front: '看前方', side: '看旁边', back: '看身后' };
+  const peekName = { front: t('peek.front'), side: t('peek.side'), back: t('peek.back') };
   Object.keys(L.peeks).forEach(dir => {
     const r = L.peeks[dir];
     const on = g.peek === dir;
     P.box(r.x, r.y, r.w, r.h, 26, on ? '#404E64' : COL.panel, '#404E64', 3);
-    P.text('按住', r.x + r.w / 2, r.y + r.h * 0.3, 22, on ? '#CFE0F5' : COL.sub, 'center');
-    P.text(peekName[dir], r.x + r.w / 2, r.y + r.h * 0.66, 36, on ? '#FFFFFF' : '#404E64', 'center', true);
+    P.text(t('btn.hold'), r.x + r.w / 2, r.y + r.h * 0.3, 22, on ? '#CFE0F5' : COL.sub, 'center', false, cap(r.w - 16));
+    P.text(peekName[dir], r.x + r.w / 2, r.y + r.h * 0.66, 36, on ? '#FFFFFF' : '#404E64', 'center', true, cap(r.w - 20));
   });
-  const t = L.toggle;
-  const label = { phone: '切回工作', toKeyboard: '放手机中…', keyboard: '继续休息', toPhone: '拿手机中…' }[g.hands];
+  const tg = L.toggle;
+  const label = t('hands.' + g.hands);
   const fill = g.hands === 'phone' ? COL.blue : g.hands === 'keyboard' ? COL.teal : '#9CA3AF';
-  P.box(t.x, t.y, t.w, t.h, 30, fill);
-  if (app.ui.dragOverToggle) P.box(t.x - 6, t.y - 6, t.w + 12, t.h + 12, 34, null, COL.amber, 6);
-  P.text(label, t.x + t.w / 2, t.y + t.h / 2, 42, '#FFFFFF', 'center', true);
+  P.box(tg.x, tg.y, tg.w, tg.h, 30, fill);
+  if (app.ui.dragOverToggle) P.box(tg.x - 6, tg.y - 6, tg.w + 12, tg.h + 12, 34, null, COL.amber, 6);
+  P.text(label, tg.x + tg.w / 2, tg.y + tg.h / 2, 42, '#FFFFFF', 'center', true, cap(tg.w - 40));
 }
 
 function drawToasts(P, g, view) {
   g.toasts.forEach((t, i) => {
-    const w = P.measure(t.text, 28, true) + 48;
+    const px = lang === 'zh' ? 28 : P.fit(t.text, 28, 650, true), w = P.measure(t.text, px, true) + 48;
     P.setAlpha(Math.min(1, t.t * 3));
     P.box(375 - w / 2, view.y + 40 + i * 70, w, 56, 28, 'rgba(40,40,46,0.88)');
-    P.text(t.text, 375, view.y + 68 + i * 70, 28, '#FFFFFF', 'center', true);
+    P.text(t.text, 375, view.y + 68 + i * 70, px, '#FFFFFF', 'center', true);
     P.setAlpha(1);
   });
 }
@@ -503,21 +565,24 @@ function drawHint(P, g, L, d, time) {
     P.box(r.x - 8, r.y - 8, r.w + 16, r.h + 16, 30, null, COL.amber, 6);
     P.setAlpha(1);
     if (h.target === 'phone') {
-      const swipe = g.act.input === 'swipe';
-      const yy = swipe ? r.y + r.h * (0.75 - (time % 1) * 0.5) : r.y + r.h / 2;
-      const radius = g.act.input === 'tap' ? 23 + 9 * p : 32;
-      P.circle(r.x + r.w / 2, yy, radius, 'rgba(239,159,39,0.85)', '#FFFFFF', 4);
+      // 刷视频：快速点；打小游戏：按住
+      const radius = g.act.input === 'tap' ? 24 + 10 * pulse(time * 4) : 32;
+      P.circle(r.x + r.w / 2, r.y + r.h / 2, radius, 'rgba(239,159,39,0.85)', '#FFFFFF', 4);
     } else {
       P.circle(r.x + r.w / 2 + 60, r.y + r.h / 2 + 10 + p * 10, 32, 'rgba(239,159,39,0.9)', '#FFFFFF', 4);
     }
   }
   // 指向按钮时放在按钮上方；其他情况放在画面上部，不挡住正在看的人
   const by = (h.target === 'phone' || !r) ? L.view.y + 100 : L.ctrlTop - 110;
-  const n = h.text.split('\n').length;
+  const key = FEATURES.sidePanels && d.ox >= 330 && { front: '↑', side: '→', back: '←', toggle: t('keys.space'), phone: '↓' }[h.target];
+  const kb = key ? '\n' + t(h.target === 'toggle' ? 'kb.press' : h.target === 'phone' && g.act.input === 'tap' ? 'kb.tap' : 'kb.hold', { k: key }) : '';
+  const n = (h.text + kb).split('\n').length;
   const bh = 40 + n * 46;
   P.box(50, by - bh / 2, 650, bh, 26, '#FFFFFF', COL.amber, 4);
   const longest = Math.max(...h.text.split('\n').map(line => P.measure(line, 32, true)));
-  P.lines(h.text, 375, by, Math.min(32, Math.floor(32 * 606 / longest)), COL.ink, 'center', true, 46);
+  const size = Math.min(32, Math.floor(32 * 606 / longest));
+  P.lines(h.text, 375, by - (kb ? 23 : 0), size, COL.ink, 'center', true, 46);
+  if (kb) P.text(kb.trim(), 375, by + (n - 1) * 23, 28, COL.teal, 'center', true, 606);
 }
 
 function drawFalseAlarm(P, g, view) {
@@ -527,7 +592,7 @@ function drawFalseAlarm(P, g, view) {
   P.image(m.src, view.x + view.w - w + 10, bottom - h, w, h);
   P.box(40, bottom - 510, 300, 90, 24, COL.panel, COL.outline, 3);
   P.poly([[330, bottom - 482], [372, bottom - 490], [330, bottom - 454]], '#FFFFFF');
-  P.text('哟，真努力！', 190, bottom - 465, 36, COL.ink, 'center', true);
+  P.text(t('praise'), 190, bottom - 465, 36, COL.ink, 'center', true, cap(270));
   P.setAlpha(1);
 }
 
@@ -573,11 +638,11 @@ function drawCaughtMap(P, caught) {
   };
   const boss = [[210, 34], [210, 73], [210, 100], [243, 119], [260, 146]];
   const hr = [[42, 349], [75, 331], [144, 324], [215, 305], [260, 275]];
-  mark([260, 210], '你', COL.teal);
-  if (snap.cleaner) mark([[335, 34], [335, 73], [320, 103], [308, 128]][snap.cleaner.node], '保洁', COL.blue);
-  if (snap.juan) mark([448, 210], '同事', by === 'juan' ? COL.coral : COL.purple);
-  if (snap.hr) mark(hr[snap.hr.node], 'HR', by === 'hr' ? COL.coral : COL.sub);
-  mark(boss[snap.boss.node], '老板', by === 'boss' ? COL.coral : COL.sub);
+  mark([260, 210], t('who.you'), COL.teal);
+  if (snap.cleaner) mark([[335, 34], [335, 73], [320, 103], [308, 128]][snap.cleaner.node], t('who.cleaner'), COL.blue);
+  if (snap.juan) mark([448, 210], t('who.juan'), by === 'juan' ? COL.coral : COL.purple);
+  if (snap.hr) mark(hr[snap.hr.node], t('mod.hr'), by === 'hr' ? COL.coral : COL.sub);
+  mark(boss[snap.boss.node], t('who.boss'), by === 'boss' ? COL.coral : COL.sub);
 }
 
 // ---------- 被抓（E1 / E4 / E8） ----------
@@ -587,20 +652,34 @@ export function drawCaught(P, app, g, d) {
   P.rect(0, 0, d.W, d.H, 'rgba(25,25,30,0.82)');
   P.translate(d.ox, blockTop(d));
   const [img, line, why] = {
-    hr: ['e4', '小王，来 HR 这边填张表吧。', 'HR 看你有空，约你去填表'],
-    juan: ['e8', '小王，这些帮我看看呗～', '同事看你有空，请你去帮忙'],
-  }[g.caught.by] || ['e1', '小王，来开会啦。', '老板看你有空，拉你去开会'];
+    hr: ['e4', t('caught.hr'), t('caught.hr.why')],
+    juan: ['e8', t('caught.juan'), t('caught.juan.why')],
+  }[g.caught.by] || ['e1', t('caught.boss'), t('caught.boss.why')];
   if (!P.image(M[img].src, 75, 0, 600, 600)) P.box(75, 0, 600, 600, 0, '#555');
   P.box(50, 34, 650, 104, 28, COL.panel, COL.outline, 3);
-  P.text(line, 375, 86, line.length > 10 ? 34 : 40, COL.ink, 'center', true);
-  P.text(why, 375, 633, 33, COL.panel, 'center', true);
+  P.text(line, 375, 86, lang === 'zh' && line.length > 10 ? 34 : 40, COL.ink, 'center', true, cap(600));
+  P.text(why, 375, 633, 33, COL.panel, 'center', true, cap(690));
   drawCaughtMap(P, g.caught);
-  if (!g.reviveUsed) {
-    button(P, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, '“再歇一会儿”  继续一次', { fill: COL.amber, size: 32 });
-    P.text('每局仅限一次', 375, 1198, 20, '#C9C4B8', 'center');
+  if (FEATURES.rewardedRevive) {
+    const again = { fill: COL.teal, size: 38 };
+    if (g.reviveUsed) button(P, app, 'retry', { x: 60, y: 1086, w: 630, h: 116 }, t('caught.retry'), again);
+    else {
+      button(P, app, 'retry', { x: 60, y: 1086, w: 305, h: 116 }, t('caught.retry'), again);
+      button(P, app, 'revive', { x: 385, y: 1086, w: 305, h: 116 }, '', { fill: COL.amber });
+      P.box(397, 1100, 88, 88, 18, COL.panel);
+      P.text('🎬', 441, 1144, 58, '#FFFFFF', 'center');
+      P.lines(t('caught.revive'), 588, 1144, 34, '#FFFFFF', 'center', true, 42, 176);
+    }
+    button(P, app, 'menu', { x: 60, y: 1226, w: 630, h: 84 }, t('calendar'), { fill: COL.panel, color: COL.ink, size: 30 });
+    P.translate(tx, 0);
+    return;
   }
-  button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, '重新开始', { fill: COL.panel, color: COL.ink, size: 30 });
-  button(P, app, 'menu', { x: 390, y: 1222, w: 300, h: 88 }, '回日历', { fill: COL.panel, color: COL.ink, size: 30 });
+  if (!g.reviveUsed) {
+    button(P, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, t('caught.revive'), { fill: COL.amber, size: 32 });
+    P.text(t('caught.once'), 375, 1198, 20, '#C9C4B8', 'center');
+  }
+  button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, t('caught.retry'), { fill: COL.panel, color: COL.ink, size: 30 });
+  button(P, app, 'menu', { x: 390, y: 1222, w: 300, h: 88 }, t('calendar'), { fill: COL.panel, color: COL.ink, size: 30 });
   P.translate(tx, 0);
 }
 
@@ -608,16 +687,21 @@ export function drawCaught(P, app, g, d) {
 export function drawCover(P, app, d, time) {
   fullRect(P, d, COL.bg);
   drawImgCover(P, M.s3.src, { x: 0, y: 0, w: d.W, h: d.H });
+  if (FEATURES.sidePanels && d.ox > 60) {   // 宽屏：竖图完整放中间，后面是压暗的放大图
+    P.rect(0, 0, d.W, d.H, 'rgba(50,38,34,0.55)');
+    const iw = Math.max(798, d.H * M.s3.w / M.s3.h);
+    drawImgCover(P, M.s3.src, { x: (d.W - iw) / 2, y: 0, w: iw, h: d.H });
+  }
   P.translate(d.ox, 0);
   const tY = d.safeTop + Math.max(150, d.H * 0.14);
   // 白色描边的大标题：先画一圈白字，再画正文
   [[-5, 0], [5, 0], [0, -5], [0, 5], [-4, -4], [4, 4], [-4, 4], [4, -4]].forEach(o =>
-    P.text('熬到六点', 375 + o[0], tY + o[1], 110, '#FFFFFF', 'center', true));
-  P.text('熬到六点', 375, tY, 110, COL.ink, 'center', true);
+    P.text(t('title'), 375 + o[0], tY + o[1], 110, '#FFFFFF', 'center', true, cap(690)));
+  P.text(t('title'), 375, tY, 110, COL.ink, 'center', true, cap(690));
   const by = d.H - d.safeBottom - 164;
   P.box(175, by + 5, 400, 92, 20, COL.outline);
   P.box(175, by, 400, 92, 20, COL.panel, COL.outline, 3);
-  P.text('点击开始上班', 375, by + 46, 36, COL.ink, 'center', true);
+  P.text(t('cover.start'), 375, by + 46, lang === 'zh' ? 36 : 44, COL.ink, 'center', true, cap(360));
   P.setAlpha(1);
   P.translate(0, 0);
   app.buttons.push({ id: 'cover', rect: { x: 0, y: 0, w: d.W, h: d.H } });
@@ -625,12 +709,12 @@ export function drawCover(P, app, d, time) {
 
 // ---------- 日历 ----------
 export function drawMenu(P, app, save, d) {
-  fullRect(P, d, COL.bg);
+  pageBg(P, d);
   P.translate(d.ox, blockTop(d));
-  P.text('熬到六点', 375, 190, 92, COL.ink, 'center', true);
-  P.text('休息币 ' + save.coins, 375, 335, 30, COL.amber, 'center', true);
+  P.text(t('title'), 375, 190, 92, COL.ink, 'center', true, cap(660));
+  P.text(t('menu.coins', { n: save.coins }), 375, 335, 30, COL.amber, 'center', true);
   const pages = Math.ceil(LEVELS.length / DAYS_PER_PAGE), first = app.page * DAYS_PER_PAGE;
-  P.text('第 ' + (app.page + 1) + ' 周', 375, 275, 30, COL.sub, 'center');
+  P.text(t('menu.week', { n: app.page + 1, a: first + 1, b: Math.min(LEVELS.length, first + DAYS_PER_PAGE) }), 375, 275, 30, COL.sub, 'center');
   const days = LEVELS.slice(first, first + DAYS_PER_PAGE).map((lv, i) => ({ name: lv.name, idx: first + i }));
   days.forEach((dd, i) => {
     const c = i % 3, r = Math.floor(i / 3);
@@ -642,40 +726,43 @@ export function drawMenu(P, app, save, d) {
       P.box(rect.x + offset - 5, rect.y - 9, 10, 23, 5, COL.sub);
     }
     P.line(rect.x + 15, rect.y + 109, rect.x + rect.w - 15, rect.y + 109, COL.line, 2);
-    P.text(dd.name, rect.x + rect.w / 2, rect.y + 70, dd.name.length > 3 ? 36 : 44, open ? COL.ink : COL.faint, 'center', true);
-    if (!open) P.text('未解锁', rect.x + rect.w / 2, rect.y + 150, 26, COL.faint, 'center');
+    P.text(dd.name, rect.x + rect.w / 2, rect.y + 70, lang === 'zh' && dd.name.length <= 3 ? 44 : 36, open ? COL.ink : COL.faint, 'center', true, cap(rect.w - 24));
+    if (!open) P.text(t('menu.locked'), rect.x + rect.w / 2, rect.y + 150, 26, COL.faint, 'center', false, cap(rect.w - 24));
     else {
       const st = save.stars[dd.idx + 1] || 0;
       P.text('★★★'.slice(0, st) + '☆☆☆'.slice(0, 3 - st), rect.x + rect.w / 2, rect.y + 145, 36, COL.amber, 'center');
-      if (!save.cleared[dd.idx + 1]) P.text('新', rect.x + rect.w - 30, rect.y + 30, 24, COL.coral, 'center', true);
+      if (!save.cleared[dd.idx + 1]) {
+        if (lang === 'zh') P.text(t('menu.new'), rect.x + rect.w - 30, rect.y + 30, 24, COL.coral, 'center', true);
+        else P.text(t('menu.new'), rect.x + rect.w / 2, rect.y + 192, 24, COL.coral, 'center', true, rect.w - 24);
+      }
       app.buttons.push({ id: 'day:' + dd.idx, rect: { x: rect.x + P.tx, y: rect.y + P.ty, w: rect.w, h: rect.h } });
     }
   });
   // 翻周。后面的周没解锁也能翻过去看
   const arrow = (id, x, label, on) => {
     if (on) button(P, app, id, { x, y: 940, w: 200, h: 90 }, label, { fill: COL.panel, color: COL.ink, size: 30 });
-    else { P.box(x, 940, 200, 90, 18, '#E9DDCD', COL.line, 2); P.text(label, x + 100, 985, 30, COL.faint, 'center', true); }
+    else { P.box(x, 940, 200, 90, 18, '#E9DDCD', COL.line, 2); P.text(label, x + 100, 985, 30, COL.faint, 'center', true, cap(180)); }
   };
-  arrow('page:-1', 45, '‹ 上一周', app.page > 0);
-  arrow('page:1', 505, '下一周 ›', app.page < pages - 1);
-  if (C.SHOW_RANK) button(P, app, 'rank', { x: 45, y: 1044, w: 660, h: 70 }, '战绩榜', { fill: COL.panel, color: COL.ink });
-  button(P, app, 'settings', { x: 275, y: 940, w: 200, h: 90 }, '设置', { fill: COL.panel, color: COL.ink });
-  P.lines('低头休息时看不见周围，抬头看周围时不算休息。\n有人走到桌前时手里拿着手机，就会被叫走。\n\n切到别的应用时，游戏会自动暂停', 375, 1170, 26, COL.sub, 'center');
+  arrow('page:-1', 45, t('menu.prev'), app.page > 0);
+  arrow('page:1', 505, t('menu.next'), app.page < pages - 1);
+  if (C.SHOW_RANK) button(P, app, 'rank', { x: 45, y: 1044, w: 660, h: 70 }, t('menu.rank'), { fill: COL.panel, color: COL.ink });
+  button(P, app, 'settings', { x: 275, y: 940, w: 200, h: 90 }, t('menu.settings'), { fill: COL.panel, color: COL.ink });
+  P.lines(t('menu.help'), 375, 1170, 26, COL.sub, 'center', false, 0, cap(690));
   P.translate(0, 0);
 }
 
 export function drawSettings(P, app, save, d) {
-  fullRect(P, d, COL.bg);
+  pageBg(P, d);
   P.translate(d.ox, blockTop(d));
-  P.text('设置', 375, 174, 64, COL.ink, 'center', true);
+  P.text(t('settings.title'), 375, 174, 64, COL.ink, 'center', true);
   const rows = [
-    ['salary', '修改月薪' + (save.salary ? '  ¥' + save.salary : '')],
-    ['sound', '音效：' + (save.sound ? '开' : '关')],
+    ...(FEATURES.salary ? [['salary', t('settings.salary') + (save.salary ? '  ¥' + save.salary : '')]] : []),
+    ['sound', t('settings.sound', { v: t(save.sound ? 'settings.on' : 'settings.off') })],
   ];
-  if (portal === 'poki') rows.push(['language', 'Language · 中文 / English']);
-  rows.push(['reset', '清空存档']);
+  if (langs.length > 1) rows.push(['language', t('settings.lang', { v: langName(lang) })]);
+  rows.push(['reset', t(app.resetAsk > 0 ? 'settings.resetSure' : 'settings.reset')]);
   rows.forEach(([id, label], i) => button(P, app, id, { x: 100, y: 300 + 130 * i, w: 550, h: 94 }, label, { fill: COL.panel, color: COL.ink }));
-  button(P, app, 'menu', { x: 100, y: 1030, w: 550, h: 102 }, '返回', { fill: COL.teal });
+  button(P, app, 'menu', { x: 100, y: 1030, w: 550, h: 102 }, t('back'), { fill: COL.teal });
   P.translate(0, 0);
 }
 
@@ -683,8 +770,8 @@ export function drawSettings(P, app, save, d) {
 export function drawRank(P, app, save, d) {
   fullRect(P, d, COL.bg);
   P.translate(d.ox, blockTop(d));
-  P.text('战绩榜', 375, 120, 64, COL.ink, 'center', true);
-  P.text('六天最高分合计 ' + bestTotal(save, LEVELS.slice(0, 6).map(lv => lv.day)), 375, 200, 30, COL.amber, 'center', true);
+  P.text(t('rank.title'), 375, 120, 64, COL.ink, 'center', true);
+  P.text(t('rank.total', { n: bestTotal(save, LEVELS.slice(0, 6).map(lv => lv.day)) }), 375, 200, 30, COL.amber, 'center', true);
 
   // 选哪一天
   LEVELS.slice(0, 6).forEach((lv, i) => {
@@ -698,10 +785,10 @@ export function drawRank(P, app, save, d) {
   const box = { x: 45, y: 344, w: 660, h: 730 }, top = box.y + 64, rowH = 65;
   P.box(box.x, box.y, box.w, box.h, 20, COL.panel, COL.outline, 3);
   const cols = [105, 235, 365, 510, 640];
-  ['名次', '放松值', '星级', '休息方式', '日期'].forEach((t, i) => P.text(t, cols[i], box.y + 34, 24, COL.sub, 'center'));
+  ['no', 'score', 'stars', 'act', 'date'].forEach((k, i) => P.text(t('rank.' + k), cols[i], box.y + 34, 24, COL.sub, 'center'));
   P.line(box.x + 20, top, box.x + box.w - 20, top, COL.line, 2);
   const day = LEVELS[app.rankDay].day, list = dayRecords(save, day);
-  if (!list.length) P.lines('这一天还没有记录\n熬到六点就能上榜', 375, box.y + box.h / 2, 32, COL.sub, 'center');
+  if (!list.length) P.lines(t('rank.empty'), 375, box.y + box.h / 2, 32, COL.sub, 'center');
   list.forEach((rec, i) => {
     const cy = top + rowH * i + rowH / 2 + 2, first = i < 3;
     if (app.lastRecord && app.lastRecord.day === day && app.lastRecord.rank === i + 1) P.box(box.x + 12, cy - 28, box.w - 24, 56, 12, '#FBE3BE');
@@ -710,11 +797,11 @@ export function drawRank(P, app, save, d) {
     P.text(String(rec.score), cols[1], cy, 34, COL.ink, 'center', true);
     P.text('★★★'.slice(0, rec.stars) + '☆☆☆'.slice(0, 3 - rec.stars), cols[2], cy, 28, COL.amber, 'center');
     P.text(ACTIVITIES[rec.act] ? ACTIVITIES[rec.act].name : '', cols[3], cy, 26, COL.ink, 'center');
-    const t = new Date(rec.time);
-    P.text((t.getMonth() + 1) + '/' + t.getDate(), cols[4], cy, 26, COL.sub, 'center');
+    const when = new Date(rec.time);
+    P.text((when.getMonth() + 1) + '/' + when.getDate(), cols[4], cy, 26, COL.sub, 'center');
   });
-  button(P, app, 'menu', { x: 100, y: 1106, w: 550, h: 102 }, '返回', { fill: COL.teal });
-  P.text('成绩只保存在这台手机上', 375, 1256, 24, COL.sub, 'center');
+  button(P, app, 'menu', { x: 100, y: 1106, w: 550, h: 102 }, t('back'), { fill: COL.teal });
+  P.text(t('rank.local'), 375, 1256, 24, COL.sub, 'center');
   P.translate(0, 0);
 }
 
@@ -752,11 +839,11 @@ function drawOfficeBriefing(P, lv) {
       }
     }
   }
-  pill(P, '老板办公室', x + 278, y + 58, 23, COL.ink, COL.panel, COL.line);
-  pill(P, '你的工位', x + 245, y + 234, 23, COL.teal, COL.panel, COL.line);
-  if (lv.newRoute === 'cleaner') pill(P, '茶水间', x + 425, y + 58, 23, COL.ink, COL.panel, COL.line);
-  if (lv.juan) pill(P, '邻座', x + 583, y + 197, 23, COL.ink, COL.panel, COL.line);
-  if (lv.hr) pill(P, '后门', x + 76, y + 394, 23, COL.ink, COL.panel, COL.line);
+  pill(P, t('map.office'), x + 278, y + 58, 23, COL.ink, COL.panel, COL.line, x + 4, x + 676);
+  pill(P, t('map.desk'), x + 245, y + 234, 23, COL.teal, COL.panel, COL.line, x + 4, x + 676);
+  if (lv.newRoute === 'cleaner') pill(P, t('map.pantry'), x + 425, y + 58, 23, COL.ink, COL.panel, COL.line, x + 4, x + 676);
+  if (lv.juan) pill(P, t('map.next'), x + 583, y + 197, 23, COL.ink, COL.panel, COL.line, x + 4, x + 676);
+  if (lv.hr) pill(P, t('map.back'), x + 76, y + 394, 23, COL.ink, COL.panel, COL.line, x + 4, x + 676);
 }
 
 // 第 7 天起的说明页：四个事件一排，今天加难的标红
@@ -765,79 +852,82 @@ function drawMods(P, lv) {
   keys.forEach((k, i) => {
     const on = lv.mods.includes(k), x = x0 + i * (w + gap);
     P.box(x, 738, w, 50, 16, on ? COL.coral : '#EFE4D2', on ? COL.outline : COL.line, on ? 3 : 2);
-    P.text(MODS[k].name + (on ? ' ↑' : ''), x + w / 2, 763, 26, on ? '#FFFFFF' : COL.sub, 'center', true);
+    P.text(MODS[k].name + (on ? ' ↑' : ''), x + w / 2, 763, 26, on ? '#FFFFFF' : COL.sub, 'center', true, cap(w - 12));
   });
-  const text = lv.day === LEVELS.length ? '最后一天：全部拉满！' : '今天加难：' + (lv.mods.length === Object.keys(MODS).length ? '四项全上' : lv.mods.map(k => MODS[k].tag).join('、'));
+  const text = lv.day === LEVELS.length ? t('mods.last') : t('mods.today', { list: lv.mods.length === Object.keys(MODS).length ? t('mods.all') : lv.mods.map(k => (lang === 'zh' ? MODS[k].tag : MODS[k].name)).join(t('list.sep')) });
   const size = Math.min(28, Math.floor(28 * 670 / P.measure(text, 28, true)));
   P.text(text, 375, 812, size, COL.coral, 'center', true);
 }
 
 // ---------- 开场 ----------
 export function drawIntro(P, app, lv, activity, d, replayTutorial) {
-  fullRect(P, d, COL.bg);
+  pageBg(P, d);
   P.translate(d.ox, blockTop(d));
   P.imageSub(M.b1.src, 0, 0, M.b1.w, 380, 0, 0, 750, 260);
   P.box(18, 200, 714, 1095, 26, COL.panel, COL.line, 3);
-  button(P, app, 'menu', { x: 30, y: 36, w: 130, h: 70 }, '返回', { fill: COL.panel, color: COL.ink, size: 28, stroke: COL.line });
+  button(P, app, 'menu', { x: 30, y: 36, w: 130, h: 70 }, t('back'), { fill: COL.panel, color: COL.ink, size: 28, stroke: COL.line });
   P.box(186, 37, 500, 150, 18, COL.panel, COL.outline, 3);
   for (const x of [240, 436, 632]) P.box(x, 24, 12, 30, 6, COL.sub);
-  P.text(lv.name, 435, 88, 56, COL.ink, 'center', true);
-  P.text('今日目标：放松值 ' + lv.target, 435, 149, 29, COL.teal, 'center', true);
+  P.text(lv.name, 435, 88, 56, COL.ink, 'center', true, cap(460));
+  P.text(t('intro.goal', { n: lv.target }), 435, 149, 29, COL.teal, 'center', true, cap(460));
   drawOfficeBriefing(P, lv);
   if (lv.mods) drawMods(P, lv);
   // 说明文字太长时自动缩小字号
   const widest = Math.max.apply(null, lv.intro.split('\n').map(l => P.measure(l, 28)));
   P.lines(lv.intro, 375, lv.mods ? 846 : 800, Math.min(28, Math.floor(28 * 680 / widest)), COL.ink, 'center');
   if (lv.activities.length > 1) {
-    P.text('今天怎么休息？', 375, 890, 28, COL.sub, 'center');
+    P.text(t('intro.how'), 375, 890, 28, COL.sub, 'center', false, cap(640));
     const n = lv.activities.length, cw = (630 - 20 * (n - 1)) / n;
     lv.activities.forEach((id, i) => {
       const a = ACTIVITIES[id];
       const r = { x: 60 + i * (cw + 20), y: 920, w: cw, h: 130 };
       const on = activity === id;
       P.box(r.x, r.y, r.w, r.h, 24, on ? '#E1F5EE' : COL.panel, on ? COL.teal : COL.line, on ? 4 : 2);
-      P.text(a.name, r.x + r.w / 2, r.y + 45, n > 2 ? 30 : 34, on ? COL.teal : COL.ink, 'center', true);
-      P.text(a.desc, r.x + r.w / 2, r.y + 95, n > 2 ? 17 : 20, COL.sub, 'center');
+      P.text(a.name, r.x + r.w / 2, r.y + 45, n > 2 ? 30 : 34, on ? COL.teal : COL.ink, 'center', true, cap(cw - 16));
+      P.lines(a.desc, r.x + r.w / 2, r.y + 95, lang === 'zh' ? (n > 2 ? 17 : 20) : 22, COL.sub, 'center', false, lang === 'zh' ? 0 : 26, cap(cw - 16));
       app.buttons.push({ id: 'act:' + id, rect: { x: r.x + P.tx, y: r.y + P.ty, w: r.w, h: r.h } });
     });
   }
   if (replayTutorial) {
-    button(P, app, 'tutorial', { x: 220, y: 1064, w: 310, h: 64 }, '重练本关教学', { fill: COL.panel, color: COL.ink, size: 27 });
+    button(P, app, 'tutorial', { x: 220, y: 1064, w: 310, h: 64 }, t('intro.tutorial'), { fill: COL.panel, color: COL.ink, size: 27 });
   }
-  button(P, app, 'start', { x: 60, y: 1150, w: 630, h: 120 }, '开始上班', { fill: COL.teal, size: 44 });
+  button(P, app, 'start', { x: 60, y: 1150, w: 630, h: 120 }, t('intro.start'), { fill: COL.teal, size: 44 });
   P.translate(0, 0);
 }
 
 // ---------- 结算（E3 / E7） ----------
 export function drawResult(P, app, info, save, d) {
-  fullRect(P, d, COL.bg);
+  pageBg(P, d);
   P.translate(d.ox, blockTop(d));
   const win = info.result === 'win';
-  P.text(win ? (info.allClear ? LEVELS.length + ' 天全部通关！' : '下班！') : '今天没怎么歇，明天再来', 375, 120, win ? (info.allClear ? 60 : 80) : 48, win ? COL.teal : COL.coral, 'center', true);
+  P.text(win ? (info.allClear ? t('res.all', { n: LEVELS.length }) : t('res.win')) : t('res.lazy'), 375, 120, win ? (info.allClear ? 60 : 80) : 48, win ? COL.teal : COL.coral, 'center', true, cap(690));
   if (!P.image(M[win ? 'e3' : 'e7'].src, 75, 180, 600, 300)) P.box(75, 180, 600, 300, 24, '#E9E4D8');
   P.box(75, 180, 600, 300, 4, null, COL.line, 2);
   const st = info.stars;
   [0, 1, 2].forEach(i => P.text(i < st ? '★' : '☆', 285 + i * 90, 555, 72, i < st ? COL.amber : COL.faint, 'center'));
-  P.text('放松值 ' + Math.floor(info.moyu) + ' / 目标 ' + info.target, 375, 635, 32, COL.ink, 'center', true);
+  P.text(t('res.score', { n: Math.floor(info.moyu), max: info.target }), 375, 635, 32, COL.ink, 'center', true, cap(660));
 
   // 收益卡
   const card = { x: 60, y: 680, w: 630, h: 250 };
   P.box(card.x, card.y, card.w, card.h, 26, '#FFFFFF', COL.ink, 3);
-  P.text(info.levelName + ' · 带薪休息 ' + info.minutes + ' 分钟', 375, card.y + 80, 36, COL.ink, 'center', true);
-  if (save.salary > 0) P.text('= 白赚 ¥' + info.income.toFixed(1), 375, card.y + 140, 48, COL.coral, 'center', true);
-  else button(P, app, 'salary', { x: 120, y: card.y + 110, w: 510, h: 62 }, '输入月薪，算算带薪收益 ›', { fill: '#FFF4E0', color: '#B45309', size: 28, radius: 18 });
-  P.text('差点被叫走 ' + info.closeCalls + ' 次 · 被阿姨夸 ' + info.falseAlarms + ' 次' + (info.revived ? ' · 多歇了一会儿' : ''), 375, card.y + 210, 24, COL.sub, 'center');
-  P.text(win ? '+' + info.coins + ' 休息币' + (C.SHOW_RANK && info.rank ? ' · 本关个人第 ' + info.rank + ' 名' : '') : '没歇够，不发休息币', 375, 965, 28, win ? COL.amber : COL.sub, 'center', true);
+  P.text(t('res.rest', { day: info.levelName, n: info.minutes }), 375, card.y + (FEATURES.salary ? 80 : 88), FEATURES.salary ? 36 : 42, COL.ink, 'center', true, cap(560));
+  if (!FEATURES.salary) { /* Poki 没有月薪 */ }
+  else if (save.salary > 0) P.text(t('res.pay', { n: info.income.toFixed(1) }), 375, card.y + 140, 48, COL.coral, 'center', true);
+  else button(P, app, 'salary', { x: 120, y: card.y + 110, w: 510, h: 62 }, t('res.askPay'), { fill: '#FFF4E0', color: '#B45309', size: 28, radius: 18 });
+  if (FEATURES.salary) P.text(t('res.stats', { n: info.closeCalls, m: info.falseAlarms }) + (info.revived ? t('res.revived') : ''), 375, card.y + 210, 24, COL.sub, 'center');
+  else P.lines(t('res.stats', { n: info.closeCalls, m: info.falseAlarms }), 375, card.y + 180, 28, COL.sub, 'center', false, 40, cap(590));
+  P.text(win ? t('res.coins', { n: info.coins }) + (C.SHOW_RANK && info.rank ? t('res.rank', { n: info.rank }) : '') : t('res.noCoins'), 375, 965, 28, win ? COL.amber : COL.sub, 'center', true, cap(690));
 
   if (info.hasNext) {
-    button(P, app, 'next', { x: 60, y: 1010, w: 630, h: 110 }, '下一天', { fill: COL.teal, size: 42 });
-    button(P, app, 'retry', { x: 60, y: 1140, w: 300, h: 90 }, '再来一次', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
-    button(P, app, 'copy', { x: 255, y: 1248, w: 240, h: 64 }, '复制战绩', { fill: COL.panel, color: COL.ink, size: 26, stroke: COL.line });
+    button(P, app, 'next', { x: 60, y: 1010, w: 630, h: 110 }, t('res.next'), { fill: COL.teal, size: 42 });
+    button(P, app, 'retry', { x: 60, y: 1140, w: 300, h: 90 }, t('res.again'), { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
+    if (FEATURES.copy) button(P, app, 'copy', { x: 255, y: 1248, w: 240, h: 64 }, t('res.copy'), { fill: COL.panel, color: COL.ink, size: 26, stroke: COL.line });
   } else {
-    button(P, app, 'retry', { x: 60, y: 1010, w: 630, h: 110 }, '再来一次', { fill: COL.teal, size: 42 });
-    button(P, app, 'copy', { x: 60, y: 1140, w: 300, h: 90 }, '复制战绩', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
+    button(P, app, 'retry', { x: 60, y: 1010, w: 630, h: 110 }, t('res.again'), { fill: COL.teal, size: 42 });
+    if (FEATURES.copy) button(P, app, 'copy', { x: 60, y: 1140, w: 300, h: 90 }, t('res.copy'), { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
   }
-  button(P, app, 'menu', { x: 390, y: 1140, w: 300, h: 90 }, '回日历', { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
+  const wideMenu = !FEATURES.copy && !info.hasNext;
+  button(P, app, 'menu', { x: wideMenu ? 60 : 390, y: 1140, w: wideMenu ? 630 : 300, h: 90 }, t('calendar'), { fill: COL.panel, color: COL.ink, size: 30, stroke: COL.line });
   P.translate(0, 0);
 }
 
@@ -847,10 +937,10 @@ export function drawPause(P, app, d) {
   const cy = d.H / 2;
   P.translate(d.ox, Math.round(cy - 650));
   P.box(115, 430, 520, 440, 30, '#FFFFFF');
-  P.text('已暂停', 375, 500, 48, COL.ink, 'center', true);
-  button(P, app, 'resume', { x: 165, y: 560, w: 420, h: 100 }, '继续', { fill: COL.teal, size: 38 });
-  button(P, app, 'quit', { x: 165, y: 690, w: 420, h: 100 }, '回日历', { fill: COL.panel, color: COL.ink, size: 34, stroke: COL.line });
-  P.text('切到别的应用时游戏会自动暂停', 375, 830, 22, COL.sub, 'center');
+  P.text(t('pause.title'), 375, 500, 48, COL.ink, 'center', true);
+  button(P, app, 'resume', { x: 165, y: 560, w: 420, h: 100 }, t('pause.resume'), { fill: COL.teal, size: 38 });
+  button(P, app, 'quit', { x: 165, y: 690, w: 420, h: 100 }, t('calendar'), { fill: COL.panel, color: COL.ink, size: 34, stroke: COL.line });
+  P.text(t('pause.auto'), 375, 830, 22, COL.sub, 'center', false, cap(480));
   P.translate(0, 0);
 }
 
@@ -862,7 +952,7 @@ export function drawCountdown(P, n, d) {
 
 export function drawLoading(P, d, progress) {
   fullRect(P, d, COL.bg);
-  P.text('熬到六点', d.W / 2, d.H / 2 - 60, 72, COL.ink, 'center', true);
+  P.text(t('title'), d.W / 2, d.H / 2 - 60, 72, COL.ink, 'center', true, cap(690));
   P.box(d.W / 2 - 200, d.H / 2 + 20, 400, 20, 10, '#E2DCCF');
   if (progress > 0) P.box(d.W / 2 - 200, d.H / 2 + 20, Math.max(20, 400 * progress), 20, 10, COL.teal);
 }

@@ -4,9 +4,11 @@ import Phaser from 'phaser';
 import { MainScene } from './scenes/MainScene.js';
 import { installDisplayResolution } from './engine/displayResolution.js';
 
-import { initPlatform, portal } from './platform.js';
+import { initPlatform, DEBUG } from './platform.js';
+import { t, lang, langs } from './text/index.js';
 
 async function boot() {
+  if (langs.length > 1) { document.documentElement.lang = lang; document.title = t('title'); }
   await initPlatform();
   const mini = globalThis.__MOYU_MINIGAME__;
   const game = new Phaser.Game({
@@ -14,13 +16,14 @@ async function boot() {
     ...(mini ? {canvas: mini.canvas, context: mini.context, customEnvironment: true, audio: {noAudio: true}} : {}),
     loader: { imageLoadType: 'HTMLImageElement' },
     parent: 'game',
+    banner: DEBUG,
     width: 750,
     height: 1334,
     backgroundColor: '#F4F1EA',
     antialiasGL: (Number(window.devicePixelRatio) || 1) < 2,
     input: { activePointers: 3, ...(mini ? {mouse: false, touch: {capture: true}} : {}) },
     scale: {
-      mode: portal === 'poki' ? Phaser.Scale.FIT : Phaser.Scale.EXPAND,
+      mode: Phaser.Scale.EXPAND,
       autoCenter: Phaser.Scale.CENTER_BOTH,
     },
     scene: [MainScene],
@@ -31,6 +34,6 @@ async function boot() {
   if (game.renderer && game.scale.canvas) installRenderQuality();
   else game.events.once(Phaser.Core.Events.READY, installRenderQuality);
 
-  window.__game = game;
+  if (DEBUG) window.__game = game;
 }
 boot();

@@ -1,6 +1,7 @@
 // 熬到六点 —— 游戏规则和状态
 // 只管规则，不碰绘图和输入：Phaser 版和以后的小游戏版共用这一份。
 import { CONFIG as C, LEVELS, ACTIVITIES } from './config.js';
+import { t } from '../text/index.js';
 
 
 // ---------- 工具 ----------
@@ -43,8 +44,12 @@ function create(levelIndex, opts) {
     hands: 'phone',       // phone | toKeyboard | keyboard | toPhone
     handsT: 0, handsDur: 0,
     peek: null,           // null | front | side
-    lastInput: -99, contentIndex: 0, page: 1,
-    holding: false,       // 打小游戏：是否按住了手机屏幕
+    contentIndex: 0, page: 1,
+    taps: [], shownAt: -99,   // 刷视频：最近 1 秒里按的时刻、上次换画面的时刻
+    readT: 0,                 // 看小说：这一页看了多久
+    holding: false,           // 打小游戏：是否按住了手机屏幕
+    round: 0, rounds: 0,      // 打小游戏：这一局打了多久、打完几局
+    pops: [], brokenT: 0,     // 画面反馈：冒心 / 冒分、这一局白打了
     walkers: [], boss: null, cleaner: null, juan: null, hr: null,
     dark: lv.dark ? { on: false, done: false, since: 0 } : null, // 停电：每天一次
     tut: null, tutEnabled: !!opts.tutorial, hint: null,
@@ -114,7 +119,7 @@ function updateWalker(g, w, dt) {
 
     case 'inspect':
       w.phase = 'return'; w.node = 3; w.wait = returnStep(w);
-      toast(g, w.kind === 'hr' ? 'HR 微笑着走了' : '老板看你在忙，先走了');
+      toast(g, t(w.kind === 'hr' ? 'toast.hr.leave' : 'toast.boss.leave'));
       break;
 
     case 'return':
@@ -141,7 +146,7 @@ function checkHands(g, by) {
   if (g.t - settledAt < C.CLOSE_CALL_WINDOW) {
     g.stats.closeCalls++;
     g.events.push({ type: 'phew' });
-    toast(g, '好险！');
+    toast(g, t('toast.close'));
   }
 }
 
@@ -187,11 +192,11 @@ function updateDark(g, dt) {
     if (g.t < g.lv.dark.at || (g.tut && g.tut.step === 'wait-dark' && (g.boss.phase !== 'home' || g.hands !== 'phone'))) return;
     d.on = true; d.since = g.t;
     g.events.push({ type: 'dark' });
-    toast(g, '停电了！' + g.lv.dark.dur + ' 秒看不到影子', 2.6);
+    toast(g, t('toast.dark', { n: g.lv.dark.dur }), 2.6);
   } else if (darkLeft(g) <= 0) {
     d.on = false; d.done = true;
     g.events.push({ type: 'light' });
-    toast(g, '来电了', 1.8);
+    toast(g, t('toast.light'), 1.8);
   }
 }
 
@@ -223,7 +228,7 @@ function updateTutorial(g) {
     if (!g.tut || g.tut.step === before || g.hint) break;
   }
   // 通用：第一次操作手机的提示
-  if (!g.hint && !g.frozen && g.stats.inputs === 0 && g.hands === 'phone' && !g.peek) {
+  if (!g.hint && !g.frozen && g.act.hint && g.stats.inputs === 0 && g.hands === 'phone' && !g.peek) {
     g.hint = { text: g.act.hint, target: 'phone' };
   }
 }
@@ -240,20 +245,20 @@ function tutorialStep(g) {
       case '1:peek':
         if (handsSafe(g)) { tu.step = 'inspect'; g.frozen = false; }
         else if (g.peek === 'front') tu.step = 'switch';
-        else g.hint = { text: '老板办公室的门开了！\n按住「看前方」', target: 'front' };
+        else g.hint = { text: t('tut.1.peek'), target: 'front' };
         break;
       case '1:switch':
         if (handsSafe(g)) { tu.step = 'inspect'; g.frozen = false; }
         else if (g.peek !== 'front') tu.step = 'peek';
-        else g.hint = { text: '老板要出来了！手指别松开，\n滑到「切回工作」再松手', target: 'toggle' };
+        else g.hint = { text: t('tut.1.switch'), target: 'toggle' };
         break;
       case '1:inspect':
         if (g.boss.phase === 'home') tu.step = 'resume';
-        else if (g.hands === 'keyboard') g.hint = { text: '你在忙，老板不会打扰。等他走开…', target: null };
+        else if (g.hands === 'keyboard') g.hint = { text: t('tut.1.inspect'), target: null };
         break;
       case '1:resume':
         if (g.hands === 'phone' || g.hands === 'toPhone') g.tut = null;
-        else g.hint = { text: '老板走了，点「继续休息」', target: 'toggle' };
+        else g.hint = { text: t('tut.1.resume'), target: 'toggle' };
         break;
 
       // 周二：保洁阿姨（假警报）
@@ -263,11 +268,11 @@ function tutorialStep(g) {
       case '2:peek':
         if (handsSafe(g)) { g.tut = null; g.frozen = false; }
         else if (g.peek === 'front') tu.step = 'release';
-        else g.hint = { text: '屏幕上方有人影！\n先按住「看前方」，看看是谁', target: 'front' };
+        else g.hint = { text: t('tut.2.peek'), target: 'front' };
         break;
       case '2:release':
         if (handsSafe(g) || !g.peek) { g.tut = null; g.frozen = false; }
-        else g.hint = { text: '是保洁阿姨，她不会走过来。\n松开手指，继续休息', target: null };
+        else g.hint = { text: t('tut.2.release'), target: null };
         break;
 
       // 周三：同事随机看你
@@ -277,16 +282,16 @@ function tutorialStep(g) {
       case '3:peek':
         if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
         else if (g.peek === 'side') tu.step = 'switch';
-        else g.hint = { text: '同事会随机看你，没有任何提示。\n按住「看旁边」看看他', target: 'side' };
+        else g.hint = { text: t('tut.3.peek'), target: 'side' };
         break;
       case '3:switch':
         if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
         else if (g.peek !== 'side') tu.step = 'peek';
-        else g.hint = { text: '他斜眼看过来了！手指别松开，\n滑到「切回工作」再松手', target: 'toggle' };
+        else g.hint = { text: t('tut.3.switch'), target: 'toggle' };
         break;
       case '3:wait':
-        if (g.juan.state === 'seat') { g.tut = null; toast(g, '他看完会歇一阵，记得隔一会儿看看旁边', 3.5); }
-        else if (g.hands === 'keyboard') g.hint = { text: '他看你时别拿手机。\n等他转回去…', target: null };
+        if (g.juan.state === 'seat') { g.tut = null; toast(g, t('toast.tut.juan'), 3.5); }
+        else if (g.hands === 'keyboard') g.hint = { text: t('tut.3.wait'), target: null };
         break;
 
       // 周四：HR 从身后来
@@ -296,16 +301,16 @@ function tutorialStep(g) {
       case '4:peek':
         if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
         else if (g.peek === 'back') tu.step = 'switch';
-        else g.hint = { text: '手机屏幕上有个反光的人影！\n按住「看身后」', target: 'back' };
+        else g.hint = { text: t('tut.4.peek'), target: 'back' };
         break;
       case '4:switch':
         if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
         else if (g.peek !== 'back') tu.step = 'peek';
-        else g.hint = { text: '是 HR，她要来找你填表！\n手指滑到「切回工作」再松手', target: 'toggle' };
+        else g.hint = { text: t('tut.4.switch'), target: 'toggle' };
         break;
       case '4:wait':
         if (g.hr.phase === 'home') g.tut = null;
-        else if (g.hands === 'keyboard') g.hint = { text: '她只会留下反光，不会有影子。\n等她走开…', target: null };
+        else if (g.hands === 'keyboard') g.hint = { text: t('tut.4.wait'), target: null };
         break;
 
       // 周五：停电
@@ -315,11 +320,11 @@ function tutorialStep(g) {
       case '5:peek':
         if (handsSafe(g)) { g.tut = null; g.frozen = false; }
         else if (g.peek === 'front') tu.step = 'release';
-        else g.hint = { text: '停电了，桌上看不到影子。\n按住「看前方」，自己看看有没有人', target: 'front' };
+        else g.hint = { text: t('tut.5.peek'), target: 'front' };
         break;
       case '5:release':
-        if (handsSafe(g) || !g.peek) { g.tut = null; g.frozen = false; toast(g, '来电之前，隔几秒就看一眼', 3); }
-        else g.hint = { text: '现在没人。松开手指继续休息，\n来电之前隔几秒看一眼', target: null };
+        if (handsSafe(g) || !g.peek) { g.tut = null; g.frozen = false; toast(g, t('toast.tut.dark'), 3); }
+        else g.hint = { text: t('tut.5.release'), target: null };
         break;
     }
   }
@@ -336,14 +341,25 @@ function update(g, dt) {
   for (const t of g.toasts) t.t -= dt;
   g.toasts = g.toasts.filter(t => t.t > 0);
   if (g.falseAlarmT > 0) g.falseAlarmT -= dt;
+  if (g.brokenT > 0) g.brokenT -= dt;
+  for (const p of g.pops) p.t += dt;
+  g.pops = g.pops.filter(p => p.t < 0.9);
   if (g.frozen) return;
 
   g.t += dt;
   if (g.hands === 'phone' && !g.peek) {
-    let rate;
-    if (g.act.input === 'hold') rate = g.holding ? g.act.freshRate : g.act.staleRate;
-    else rate = (g.t - g.lastInput) < g.act.freshTime ? g.act.freshRate : g.act.staleRate;
-    g.moyu += rate * dt;
+    if (g.act.input === 'auto') {
+      g.moyu += g.act.rate * dt;
+      g.readT += dt;
+      if (g.readT >= g.act.pageTime - 1e-6) { g.readT = 0; g.page++; }
+    } else if (g.act.input === 'hold' && g.holding) {
+      g.round += dt;
+      if (g.round >= g.act.roundTime - 1e-6) {   // 打满一局：立刻到账，接着打下一局
+        g.round = Math.max(0, g.round - g.act.roundTime); g.rounds++; g.contentIndex++;
+        g.moyu += g.act.roundGain;
+        g.pops.push({ t: 0, round: true });
+      }
+    }
     g.moyuSeconds += dt;
   }
   for (const w of g.walkers) {
@@ -362,7 +378,7 @@ function cheer(g) {
   const n = stars(g);
   if (n <= g.cheered) return;
   g.cheered = n;
-  toast(g, ['', '今天稳了！', '两颗星了！', '三颗星！'][n], 2);
+  toast(g, t('toast.star.' + n), 2);
   g.events.push({ type: 'star', n });
 }
 function daySeconds(g) { return g.lv.seconds || C.DAY_SECONDS; }
@@ -386,7 +402,7 @@ function toggleHands(g) {
     g.hands = 'toKeyboard'; g.handsDur = g.handsT = g.act.retract;
     g.lastToKeyboardStart = g.t;
     g.events.push({ type: 'work' });
-    g.holding = false;
+    breakRound(g);
     // 被保洁阿姨吓到了
     const c = g.cleaner;
     if (c && c.node === 3 && g.boss.node <= 1 && !(g.hr && g.hr.node >= 3)) {
@@ -403,31 +419,37 @@ function startPeek(g, dir) {
   if (g.state !== 'play' || g.lv.peeks.indexOf(dir) < 0) return;
   if (g.peek !== dir) { g.stats.peeks++; g.events.push({ type: 'peek' }); }
   g.peek = dir;
-  g.holding = false;
+  breakRound(g);
 }
 function endPeek(g, dir) {
   if (!dir || g.peek === dir) g.peek = null;
 }
 
-// kind：swipe（上滑）| tap（点击）| holdStart / holdEnd（按住 / 松开，打小游戏用）
+// 打小游戏中断：没打满的这一局白打，已到账的分不动
+function breakRound(g) {
+  if (g.round > 0.15) g.brokenT = 0.9;   // 刚打完一局就松手，不算白打
+  g.round = 0; g.holding = false;
+}
+// 刷视频：最近 1 秒按了几下
+function tapsPerSecond(g) { return g.taps.filter(x => g.t - x < 1).length; }
+
+// kind：tap（按一下，点和上滑都算一次）| holdStart / holdEnd（按住 / 松开，打小游戏用）
 function phoneInput(g, kind) {
-  if (kind === 'holdEnd') { g.holding = false; return true; }
+  if (kind === 'holdEnd') { breakRound(g); return true; }
   if (g.state !== 'play' || g.hands !== 'phone' || g.peek) return false;
   if (g.act.input === 'hold') {
     if (kind !== 'holdStart') return false;
-    g.holding = true;
-    g.lastInput = g.t;
-    g.stats.inputs++;
-    g.contentIndex++;
+    if (!g.holding) { g.holding = true; g.round = 0; g.brokenT = 0; g.stats.inputs++; }
     return true;
   }
-  const ok = g.act.input === 'swipe' ? kind === 'swipe' : (kind === 'tap' || kind === 'swipe');
-  if (!ok) return false;
-  g.lastInput = g.t;
+  if (kind !== 'tap' || g.frozen) return false;   // 教学暂停时时间不走，按了也不算
   g.stats.inputs++;
-  if (g.act.id === 'video') g.contentIndex++;
-  else g.page++;
-  g.events.push({ type: g.act.id === 'video' ? 'swipe' : 'page' });
+  if (g.act.input === 'auto') { g.page++; g.readT = 0; g.events.push({ type: 'page' }); return true; }
+  g.moyu += g.act.perTap;
+  g.taps = g.taps.filter(x => g.t - x < 1); g.taps.push(g.t);
+  if (g.pops.length < 14) g.pops.push({ t: 0, k: g.stats.inputs });
+  if (g.t - g.shownAt >= 1 / g.act.showMax - 1e-6) { g.shownAt = g.t; g.contentIndex++; }
+  g.events.push({ type: 'swipe' });
   return true;
 }
 
@@ -437,16 +459,16 @@ function revive(g) {
   g.events.push({ type: 'revive' });
   const by = g.caught && g.caught.by;
   g.state = 'play'; g.caught = null;
-  g.hands = 'keyboard'; g.handsT = 0; g.holding = false;
-  if (by === 'juan') { juanSeat(g); toast(g, '"再歇一会儿。" 同事点点头，转回去了', 2.4); return true; }
+  g.hands = 'keyboard'; g.handsT = 0; breakRound(g); g.brokenT = 0;
+  if (by === 'juan') { juanSeat(g); toast(g, t('toast.revive.juan'), 2.4); return true; }
   // 抓你的那个人（老板或 HR）转身离开
   const w = g.walkers.find(x => x.kind === by) || g.boss;
   w.phase = 'return'; w.node = 3; w.wait = returnStep(w);
-  toast(g, w.kind === 'hr' ? '"再歇一会儿。" HR 点点头，先走了' : '"再歇一会儿。" 老板点点头，先走了', 2.4);
+  toast(g, t(w.kind === 'hr' ? 'toast.revive.hr' : 'toast.revive.boss'), 2.4);
   return true;
 }
 
 export const Game = {
   create, update, toggleHands, startPeek, endPeek, phoneInput, revive,
-  shadowLevel, reflectLevel, isDark, darkLeft, daySeconds, stars, handsSafe,
+  shadowLevel, reflectLevel, isDark, darkLeft, daySeconds, stars, handsSafe, tapsPerSecond,
 };

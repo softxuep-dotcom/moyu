@@ -10,35 +10,17 @@ const target = process.argv[2];
 if (!['wechat','xiaohongshu','poki'].includes(target)) throw Error('Expected wechat, xiaohongshu or poki');
 const out = resolve(root, 'release', target);
 const wx = target === 'wechat', xhs = target === 'xiaohongshu', poki = target === 'poki';
-const dictionary = JSON.parse(await readFile(join(root, 'src/locales/en.json'), 'utf8'));
 const template = await readFile(join(root, 'index.html'), 'utf8');
 const write = (name, data) => writeFile(join(out, name), data);
 const json = (name, data) => write(name, JSON.stringify(data, null, 2));
 
-// Resolve complete source strings before bundling. Dynamic score/amount segments
-// remain expressions; all measurements therefore receive the selected language.
-function english() {
-  return {name:'moyu-english', transform(code, id) {
-    if (!/\/src\/(?:app\.js|logic\/|ui\/)/.test(id.replaceAll('\\','/'))) return;
-    const edits = [];
-    const visit = node => {
-      if (!node || typeof node !== 'object') return;
-      if (node.type === 'Literal' && typeof node.value === 'string' && /[\u3400-\u9fff]/.test(node.value)) {
-        if (!Object.hasOwn(dictionary, node.value)) throw Error('Missing English translation: '+node.value);
-        edits.push([node.start,node.end,JSON.stringify(dictionary[node.value])]);
-      } else Object.values(node).forEach(visit);
-    };
-    visit(this.parse(code));
-    for (const [a,b,v] of edits.sort((a,b)=>b[0]-a[0])) code=code.slice(0,a)+v+code.slice(b);
-    return code;
-  }};
-}
-async function game(language, clean) {
-  return build({root, configFile:false, base:'./', plugins:language==='en'?[english()]:[],
+async function game(clean) {
+  return build({root, configFile:false, base:'./', // Poki 带英文、法文；其他平台只有中文
+    resolve:poki?{alias:[{find:/^\.\/tables\.js$/,replacement:join(root,'src/text/tables.poki.js')}]}:{},
     define:{'import.meta.env.VITE_PORTAL':JSON.stringify(target)},
     build:{outDir:out,emptyOutDir:clean,target:xhs?'chrome61':'es2019',modulePreload:false,
       rollupOptions:{input:join(root,'src/main.js'),output:{
-        format:wx?'cjs':xhs?'iife':'es',entryFileNames:poki?'app-'+language+'.js':'app.js',
+        format:wx?'cjs':xhs?'iife':'es',entryFileNames:'app.js',
         chunkFileNames:'[name]-[hash].js',...(xhs?{inlineDynamicImports:true}:{manualChunks:{engine:['phaser']}})
       }}
     }
@@ -51,8 +33,7 @@ async function previousConfig(name) {
 const priorProject = wx ? await previousConfig('project.config.json') : {};
 const priorPrivate = wx ? await previousConfig('project.private.config.json') : {};
 if (wx) await rm(join(out,'sfx'),{recursive:true,force:true}); // 微信包不清空目录，删掉的音效会残留
-const first = await game('zh',!wx);
-if (poki) await game('en',false);
+const first = await game(!wx);
 if (wx) {
   const {default: sharp} = await import('sharp');
   await sharp(await readFile(join(out,'assets/office-map.webp'))).jpeg({quality:88}).toFile(join(out,'assets/office-map.jpg'));
@@ -92,8 +73,10 @@ if (wx) {
     await write('app.js',app);
     html=html.replace('<script type="module" src="./src/main.js"></script>','<script src="./boot.js"></script><script src="./app.js"></script>');
   } else {
-    await copyFile(join(root,'src/hosts/poki-boot.js'),join(out,'boot.js'));
-    html=html.replace('<script type="module" src="./src/main.js"></script>','<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script><script type="module" src="./boot.js"></script>');
+    // 标题、语言由游戏按浏览器设；没有月薪弹窗；SDK 放在 head
+    html = html.replace(/<div id="salary">[\s\S]*?(?=<script)/,'').replace('<html lang="zh-CN">','<html lang="en">').replace(/<title>[^<]*<\/title>/,'<title>Slack Off</title>')
+      .replace('</head>','<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>\n</head>').replace('./src/main.js','./app.js');
+    if (/[\u3400-\u9fff]/.test(html)) throw Error('Chinese text left in the Poki page');
   }
   await write('index.html',html);
 }

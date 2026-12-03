@@ -6,9 +6,10 @@ import * as R from './ui/render.js';
 import { screenDims } from './engine/layout.js';
 import { getRenderScale } from './engine/displayResolution.js';
 import { addRecord } from './logic/records.js';
+import { t, nextLang, setLang } from './text/index.js';
 
 // ---------- 存档（只存本机） ----------
-import { portal, readSave, persistSave, setPlaying, commercialBreak, switchLanguage } from './platform.js';
+import { portal, DEBUG, readSave, persistSave, setPlaying, commercialBreak, rewardedBreak, FEATURES } from './platform.js';
 import { initSound, unlockSound, playSound, muteSound, pauseSound, soundState } from './sound.js';
 function defaultSave() {
   return { unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, records: {}, coins: 0, salary: 0, sound: true };
@@ -45,7 +46,7 @@ export function createApp(scene, P) {
     countdown: 0,
     buttons: [], pressedId: null,
     ui: { dragOverToggle: false },
-    result: null, flash: null, time: 0, debug: false,
+    result: null, flash: null, resetAsk: 0, time: 0, debug: false,
     // 工作画面的表格贴图，按画面尺寸和清晰度生成一次
     sheetKey: view => R.sheetTexture(scene, view.w, view.h, Math.max(1, Math.min(3, getRenderScale()))),
   };
@@ -111,14 +112,14 @@ export function createApp(scene, P) {
   // ---------- 分享 / 月薪 ----------
   function shareText() {
     const r = app.result;
-    let s = r.levelName + ' · 带薪休息 ' + r.minutes + ' 分钟';
-    if (save.salary > 0) s += ' = 白赚 ¥' + r.income.toFixed(1);
-    return s + ' · 差点被叫走 ' + r.closeCalls + ' 次';
+    let s = t('share.main', { day: r.levelName, n: r.minutes });
+    if (FEATURES.salary && save.salary > 0) s += t('share.pay', { n: r.income.toFixed(1) });
+    return s + t('share.close', { n: r.closeCalls });
   }
   function copyShare() {
     const s = shareText();
     if (portal === 'xiaohongshu') { flash(s); return; }
-    try { navigator.clipboard.writeText(s).then(() => flash('已复制战绩'), () => flash(s)); } catch (e) { flash(s); }
+    try { navigator.clipboard.writeText(s).then(() => flash(t('share.copied')), () => flash(s)); } catch (e) { flash(s); }
   }
   const salaryEl = document.getElementById('salary');
   const salaryInput = document.getElementById('salaryInput');
@@ -134,7 +135,7 @@ export function createApp(scene, P) {
   document.getElementById('salaryCancel')?.addEventListener('click', () => salaryEl.classList.remove('show'));
   function askSalary() {
     if (portal === 'wechat') {
-      globalThis.wx.showModal({ title: '修改月薪', editable: true, placeholderText: String(save.salary || 8000),
+      globalThis.wx.showModal({ title: t('settings.salary'), editable: true, placeholderText: String(save.salary || 8000),
         success(result) { if (result.confirm) setSalary(result.content); } });
       return;
     }
@@ -143,13 +144,16 @@ export function createApp(scene, P) {
     setTimeout(() => salaryInput.focus(), 50);
   }
 
+  // 看广告期间：不上报、不接受输入、静音
+  async function withAd(show) {
+    adPending = true; setPlaying(false);
+    try { return await show(); } finally { adPending = false; pointers.clear(); }
+  }
   async function onButton(id) {
     if (adPending) return;
     if (id !== 'sound') playSound('tap');
-    if (portal === 'poki' && (id === 'next' || id === 'retry')) {
-      adPending = true; setPlaying(false);
-      try { await commercialBreak(mute); } finally { adPending = false; }
-    }
+    // 插屏：只在“马上要开始玩”的时候给机会（开始、重来、教学、继续），去说明页和日历不给
+    if (id === 'start' || id === 'tutorial' || id === 'retry' || id === 'resume') await withAd(() => commercialBreak(mute));
     if (id.indexOf('day:') === 0) { goIntro(+id.slice(4)); return; }
     if (id.indexOf('page:') === 0) { app.page += +id.slice(5); return; }
     if (id.indexOf('rank:') === 0) { app.rankDay = +id.slice(5); return; }
@@ -161,19 +165,26 @@ export function createApp(scene, P) {
       case 'menu': case 'quit': goMenu(); break;
       case 'pause': if (app.screen === 'play' && !app.overlay && app.game.state === 'play') pauseGame(); break;
       case 'resume': startCountdown(); break;
-      case 'revive': if (G.revive(app.game)) startCountdown(2); break;
+      case 'revive': {
+        const g = app.game;
+        // Poki：看完激励视频才继续；没看完、没广告都不给
+        if (FEATURES.rewardedRevive && !(await withAd(() => rewardedBreak(mute)))) break;
+        if (app.game === g && app.screen === 'play' && G.revive(g)) startCountdown(2);
+        break;
+      }
       case 'retry': startPlay(); break;
       case 'next': goIntro(app.levelIndex + 1); break;
       case 'settings': app.screen = 'settings'; break;
       case 'rank': if (C.SHOW_RANK) app.screen = 'rank'; break;
-      case 'language': switchLanguage(); break;
+      case 'language': setLang(nextLang()); break;
       case 'sound': save.sound = !save.sound; mute(false); playSound('tap'); writeSave(); break;
       case 'salary': askSalary(); break;
       case 'copy': copyShare(); break;
       case 'reset':
         const reset = () => { save = defaultSave(); app.rankDay = 0; app.lastRecord = null; mute(false); writeSave(); };
-        if (portal === 'wechat') globalThis.wx.showModal({ title: '清空所有存档？', success: r => { if (r.confirm) reset(); } });
-        else if (window.confirm('清空所有存档？')) reset();
+        if (portal === 'wechat') globalThis.wx.showModal({ title: t('settings.resetAsk'), success: r => { if (r.confirm) reset(); } });
+        else if (FEATURES.inGameConfirm) { if (app.resetAsk > 0) { app.resetAsk = 0; reset(); } else app.resetAsk = 3; }
+        else if (window.confirm(t('settings.resetAsk'))) reset();
         break;
     }
   }
@@ -185,6 +196,7 @@ export function createApp(scene, P) {
   function toContent(p) { return { x: p.x - dims().ox, y: p.y }; }
 
   function pointerDown(pt) {
+    if (adPending) return;
     unlockSound();
     const ptr = { x: pt.x, y: pt.y, sx: pt.x, sy: pt.y, st: performance.now(), role: null, btn: null };
     pointers.set(pt.id, ptr);
@@ -199,7 +211,7 @@ export function createApp(scene, P) {
       if (inRect(c, L.toggle)) { G.toggleHands(g); ptr.role = 'toggle'; return; }
       if (inRect(c, L.view)) {
         ptr.role = 'phone';
-        if (g.act.input === 'hold') G.phoneInput(g, 'holdStart'); // 打小游戏：按住就开始
+        G.phoneInput(g, g.act.input === 'hold' ? 'holdStart' : 'tap'); // 按下就算一次，点和上滑一样
       }
       return;
     }
@@ -223,7 +235,10 @@ export function createApp(scene, P) {
     const g = app.game;
     app.pressedId = null;
     if (!ptr.role) return;
-    if (ptr.role === 'phone' && g && g.act.input === 'hold') { G.phoneInput(g, 'holdEnd'); return; }
+    if (ptr.role === 'phone') {   // 打小游戏：最后一根手指离开手机才算松手
+      if (g && g.act.input === 'hold' && ![...pointers.values()].some(p => p.role === 'phone')) G.phoneInput(g, 'holdEnd');
+      return;
+    }
     if (ptr.role.indexOf('peek:') === 0) {
       if (g) {
         G.endPeek(g, ptr.role.slice(5));
@@ -236,12 +251,6 @@ export function createApp(scene, P) {
     if (cancelled) return;
     if (ptr.role === 'pause') {
       if (g && inRect(toContent(ptr), playLayout().pause)) onButton('pause');
-      return;
-    }
-    if (ptr.role === 'phone') {
-      const dx = ptr.x - ptr.sx, dy = ptr.y - ptr.sy, dt = performance.now() - ptr.st;
-      if (dy < -60 && Math.abs(dy) > Math.abs(dx)) G.phoneInput(g, 'swipe');
-      else if (Math.abs(dx) < 25 && Math.abs(dy) < 25 && dt < 500) G.phoneInput(g, 'tap');
       return;
     }
     if (ptr.role === 'button') {
@@ -257,12 +266,15 @@ export function createApp(scene, P) {
     if (salaryEl?.classList.contains('show')) return;
     const g = app.game;
     if (KEY_PEEK[e.code] || e.code === 'Space') e.preventDefault();
-    if (e.repeat || app.screen !== 'play' || app.overlay || !g) return;
+    if (e.repeat || adPending) return;
+    unlockSound();
+    if ((e.code === 'Escape' || e.code === 'KeyP') && app.overlay === 'pause') { onButton('resume'); return; }
+    if (app.screen !== 'play' || app.overlay || !g) return;
     if (e.code === 'Escape' || e.code === 'KeyP') { onButton('pause'); return; }
     if (g.state !== 'play') return;
     if (KEY_PEEK[e.code]) G.startPeek(g, KEY_PEEK[e.code]);
     else if (e.code === 'Space') G.toggleHands(g);
-    else if (KEY_PHONE[e.code]) G.phoneInput(g, g.act.input === 'hold' ? 'holdStart' : 'swipe');
+    else if (KEY_PHONE[e.code]) G.phoneInput(g, g.act.input === 'hold' ? 'holdStart' : 'tap');
   });
   window.addEventListener('keyup', e => {
     const g = app.game;
@@ -298,6 +310,7 @@ export function createApp(scene, P) {
   function tick(dt) {
     setPlaying(!document.hidden && app.screen === 'play' && app.game?.state === 'play' && !app.overlay && !adPending);
     app.time += dt;
+    if (app.resetAsk > 0) app.resetAsk -= dt;
     if (app.flash) { app.flash.t -= dt; if (app.flash.t <= 0) app.flash = null; }
     if (app.screen !== 'play' || !app.game) return;
     const g = app.game;
@@ -348,18 +361,20 @@ export function createApp(scene, P) {
 
   // ---------- 调试入口 ----------
   // #day=2 直接进周二开场；#play=3 直接开玩周三；#debug 显示内部状态；#seed=123 固定随机
-  const params = new URLSearchParams((location.hash || '').slice(1));
-  if (params.has('debug')) app.debug = true;
-  if (params.has('seed')) app.seed = +params.get('seed');
-  const jump = params.get('play') || params.get('day');
-  if (jump) {
-    const i = Math.max(1, Math.min(LEVELS.length, +jump || 1)) - 1;
-    save.unlocked = Math.max(save.unlocked, i + 1);
-    goIntro(i);
-    if (params.has('play')) startPlay();
+  if (DEBUG) {
+    const params = new URLSearchParams((location.hash || '').slice(1));
+    if (params.has('debug')) app.debug = true;
+    if (params.has('seed')) app.seed = +params.get('seed');
+    const jump = params.get('play') || params.get('day');
+    if (jump) {
+      const i = Math.max(1, Math.min(LEVELS.length, +jump || 1)) - 1;
+      save.unlocked = Math.max(save.unlocked, i + 1);
+      goIntro(i);
+      if (params.has('play')) startPlay();
+    }
   }
 
-  window.__MY = {
+  if (DEBUG) window.__MY = {
     app, G,
     get save() { return save; },
     tick, draw, onButton, sound: soundState,

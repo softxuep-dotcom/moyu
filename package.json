@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 8765",
+    "dev:poki": "vite --mode poki --host 0.0.0.0 --port 8766",
     "build": "vite build",
     "preview": "vite preview --port 8765",
     "test": "node tools/test_rules.mjs .",

@@ -8,7 +8,7 @@ import { createApp } from '../app.js';
 
 const textResolution = () => Phaser.Math.Clamp(getRenderScale(), 1, 3);
 
-import { loaded } from '../platform.js';
+import { loaded, readSave, FEATURES } from '../platform.js';
 
 export class MainScene extends Phaser.Scene {
   constructor() { super('main'); }
@@ -16,10 +16,19 @@ export class MainScene extends Phaser.Scene {
   preload() {
     this.painter = new Painter(this);
     this.painter.setTextResolution(textResolution());
-    const showProgress = p => { this.painter.begin(); drawLoading(this.painter, screenDims(this), p); this.painter.end(); };
+    const bar = document.getElementById('bar');   // Poki：加载画面写在网页里（tools/poki-html.mjs）
+    const showProgress = p => {
+      if (bar) { bar.style.width = 30 + 70 * p + '%'; return; }
+      this.painter.begin(); drawLoading(this.painter, screenDims(this), p); this.painter.end();
+    };
     this.load.on('progress', showProgress);
+    this.load.once('complete', () => this.load.off('progress', showProgress));
     showProgress(0);
-    for (const src of allImagePaths()) this.load.image(src, src);
+    // Poki 新玩家：先只加载第一天要用的图，其余进游戏后再补
+    let saved = null;
+    try { saved = readSave(); } catch (e) { /* 无痕模式读不到，当新玩家 */ }
+    this.later = FEATURES.instantStart && !saved ? allImagePaths() : [];
+    for (const src of allImagePaths(this.later.length > 0)) this.load.image(src, src);
   }
 
   create() {
@@ -28,6 +37,10 @@ export class MainScene extends Phaser.Scene {
     onRenderScaleChange(() => this.painter.setTextResolution(textResolution()));
     this.ctrl = createApp(this, this.painter);
     loaded();
+    const splash = document.getElementById('splash');
+    if (splash) { splash.className = 'done'; setTimeout(() => splash.remove(), 300); }
+    for (const src of this.later) if (!this.textures.exists(src)) this.load.image(src, src);
+    if (this.later.length) this.load.start();
     this.input.addPointer(2); // 多点触控：一只手指按住"看"，另一只手指还能操作
     this.input.on('pointerdown', p => this.ctrl.pointerDown(p));
     this.input.on('pointermove', p => this.ctrl.pointerMove(p));

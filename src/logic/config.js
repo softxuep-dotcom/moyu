@@ -10,6 +10,13 @@ export const CONFIG = {
   START_MINUTES: 14 * 60,
   GAME_MINUTES: 240,
   TO_PHONE_TIME: 0.5,     // 工作 → 休息：掏手机
+  TAP_MAX: 0.25,          // 按「看」不到这么久就松手，算轻点
+  TAP_LOOK: 0.9,          // 轻点一次看这么久（再点手机或「切回工作」提前结束）
+  TUT_INSPECT: 2,         // 第一天教学里老板在桌前看一眼快这么多倍（3 秒 → 1.5 秒）；走路不加速，教学停在他已经走近时
+  TUT_SLOW: 0.35,         // 第一天第二次出影子：时间放慢到这么多
+  TUT_WAIT: 1.5,          // 先让玩家自己试，这么久没反应才伸手提示
+  TAP_LOOK_TUT: 2.5,      // 教学暂停时轻点，留时间看完提示
+  TUT_SEE: 1.8,           // 保洁课认人那一步：轻点看前方留这么久
   INSPECT_TIME: 3,        // 老板在桌前检查多久
   RETURN_STEP_MULT: 0.7,  // 返回时每步用时倍率
   STEP_JITTER: 0.4,       // 每步用时随机 ±
@@ -20,13 +27,13 @@ export const CONFIG = {
   DESK_SHADOW: 0.55,      // 有人站在桌前，阴影加这么多
   MAX_SHADOW: 0.75,
   RESUME_COUNTDOWN: 3,
-  REFLECT_NEAR: 0.38,     // HR 走到身后近处时，手机屏幕上反光人影的浓度
-  REFLECT_DESK: 0.55,     // HR 站在身后检查时的反光浓度
+  REFLECT_NEAR: 0.6,      // HR 走到身后近处时，手机屏幕上反光人影的浓度（1.1 加深并加白边，原来 0.38 / 0.55、没有白边，几乎认不出）
+  REFLECT_DESK: 0.85,     // HR 站在身后检查时的反光浓度
   DARK_FLICKER: 0.6,      // 刚停电时闪几下的时间
   SHOW_RANK: false,       // 战绩榜入口先关着，等接入微信世界榜（总放松币）再开；成绩照常记录
 };
 
-// 三种休息方式（用户 2026-12-03 定的规则，改之前先看设计文档 3.4）
+// 两种休息方式（用户定的规则，改之前先看设计文档 3.4；看小说 2026-12-04 已移除）
 // 共同点：手机在手、眼睛看着手机时才涨分；抬头、工作、掏手机、收手机时都不涨
 export const ACTIVITIES = {
   video: {   // 按一下（点或上滑）涨一次，没有上限；不按不涨
@@ -34,12 +41,6 @@ export const ACTIVITIES = {
     showMax: 3,       // 画面每秒最多换几条（换太快刺眼），分数照样每下都算
     retract: 0.3,
     hint: t('act.video.hint'), desc: t('act.video.desc'),
-  },
-  novel: {   // 自动涨；点一下只是提前翻页，不加分
-    id: 'novel', name: t('act.novel'), input: 'auto', rate: 0.95,
-    pageTime: 5,
-    retract: 0.15,
-    hint: null, desc: t('act.novel.desc'),
   },
   game: {    // 按住满 roundTime 秒立刻到账 roundGain，接着打下一局；没打满就中断，这一局白打，已到账的不扣
     id: 'game', name: t('act.game'), input: 'hold', roundTime: 3, roundGain: 4.5,
@@ -58,69 +59,76 @@ export const VIDEOS = [
   { title: t('video.6'), color: '#9FD3E6' },
 ];
 
+// 过关线（2026-12-04 按 Poki 1.0 数据重定）：真人点得比机器人慢。不被抓的前提下，
+// 每秒点 2 下大多能拿 1 星、2.5 下拿 2 星、3 下拿 3 星（模拟：1 星 ≈ 2 下的 p25，2、3 星 ≈ 2.5、3 下的中位数）。难度留给躲人，不靠拼手速
 export const LEVELS = [
   {
-    day: 1, name: t('day.1'), seconds: 90, stars: [28, 48, 62],
-    boss: { interval: [14, 19], step: 2.3, nearMin: 1.4, fake: 0, firstDelay: 5 },
+    // 新手关：短、低目标，老板走得慢、只来两次（第一次教开门，第二次教影子）
+    day: 1, name: t('day.1'), seconds: 45, stars: [6, 14, 22], lesson: 1,
+    boss: { interval: [10, 13], step: 2.8, nearMin: 2.4, fake: 0, firstDelay: 1 },
     cleaner: null, juan: null,
     activities: ['video'],
     peeks: ['front'],
     newRoute: 'boss',
     intro: t('intro.1'),
   },
+  // 1.1 起出场顺序：老板 → HR → 保洁 → 同事 → 停电（原来是保洁、同事、HR）。
+  // 同事最难（没有预兆），放后面；HR 的预兆在手机上，玩家本来就盯着；保洁等玩家被吓过两轮再教"先看一眼"。
+  // lesson：这一天上哪一课（1 老板 2 保洁 3 同事 4 HR 5 停电），和第几天不再一一对应
   {
-    day: 2, name: t('day.2'), seconds: 105, stars: [40, 58, 72],
+    day: 2, name: t('day.2'), seconds: 105, stars: [28, 37, 44], lesson: 4,
     boss: { interval: [15, 21], step: 2.0, nearMin: 1.2, fake: 0, firstDelay: 22 },
-    cleaner: { interval: [13, 19], step: 2.0, mop: 4, firstDelay: 4 },
-    juan: null,
+    cleaner: null, juan: null,
+    hr: { interval: [24, 33], step: 2.8, nearMin: 1.6, firstDelay: 6 },   // 第一次见 HR：比后面几天慢，反光在屏幕上多留一会儿
     activities: ['video'],
-    peeks: ['front'],
-    newRoute: 'cleaner',
-    intro: t('intro.2'),
-  },
-  {
-    day: 3, name: t('day.3'), stars: [45, 54, 61],
-    boss: { interval: [14, 19], step: 1.9, nearMin: 1.1, fake: 0.08, firstDelay: 20 },
-    cleaner: { interval: [15, 22], step: 2.0, mop: 4, firstDelay: 12 },
-    juan: { interval: [15, 22], squint: 3, stare: 4, firstDelay: 8 },
-    activities: ['video', 'novel'],
-    peeks: ['front', 'side'],
-    newRoute: 'juan',
-    intro: t('intro.3'),
+    peeks: ['front', 'back'],
+    newRoute: 'hr',
+    intro: t('intro.hr'),
   },
   {
     // 从周三起老板会假动作：走到一半转身回去
-    day: 4, name: t('day.4'), stars: [43, 50, 56],
+    day: 3, name: t('day.3'), stars: [26, 35, 41], lesson: 2,
+    boss: { interval: [14, 19], step: 1.9, nearMin: 1.1, fake: 0.08, firstDelay: 20 },
+    cleaner: { interval: [13, 19], step: 2.0, mop: 4, firstDelay: 4 },
+    juan: null,
+    hr: { interval: [24, 33], step: 2.4, nearMin: 1.1, firstDelay: 30 },
+    activities: ['video'],
+    peeks: ['front', 'back'],
+    newRoute: 'cleaner',
+    intro: t('intro.cleaner'),
+  },
+  {
+    day: 4, name: t('day.4'), stars: [20, 27, 32], lesson: 3,
     boss: { interval: [14, 19], step: 1.8, nearMin: 1.0, fake: 0.15, firstDelay: 18 },
-    cleaner: { interval: [15, 22], step: 2.0, mop: 4, firstDelay: 10 },
-    juan: { interval: [15, 22], squint: 3, stare: 3.5, firstDelay: 16 },
-    hr: { interval: [24, 33], step: 2.4, nearMin: 1.1, firstDelay: 6 },
-    activities: ['video', 'novel'],
+    cleaner: { interval: [15, 22], step: 2.0, mop: 4, firstDelay: 14 },
+    juan: { interval: [15, 22], squint: 3, stare: 4, firstDelay: 8 },
+    hr: { interval: [24, 33], step: 2.4, nearMin: 1.1, firstDelay: 30 },
+    activities: ['video'],
     peeks: ['front', 'side', 'back'],
-    newRoute: 'hr',
-    intro: t('intro.4'),
+    newRoute: 'juan',
+    intro: t('intro.juan'),
   },
   {
     // dark：每天停电一次，第 at 秒开始，停 dur 秒。停电时桌上没有影子，只能主动看前方
-    day: 5, name: t('day.5'), stars: [44, 50, 55],
+    day: 5, name: t('day.5'), stars: [19, 26, 32], lesson: 5,
     boss: { interval: [12, 16], step: 1.6, nearMin: 0.95, fake: 0.2, firstDelay: 10 },
     cleaner: { interval: [16, 23], step: 2.0, mop: 4, firstDelay: 8 },
     juan: { interval: [14, 21], squint: 2.5, stare: 3.5, firstDelay: 18 },
     hr: { interval: [26, 36], step: 2.4, nearMin: 1.1, firstDelay: 30 },
     dark: { at: 20, dur: 45 },
-    activities: ['video', 'novel'],
+    activities: ['video'],
     peeks: ['front', 'side', 'back'],
     newRoute: null,
     intro: t('intro.5'),
   },
   {
-    day: 6, name: t('day.6'), stars: [44, 51, 58],
+    day: 6, name: t('day.6'), stars: [19, 26, 32],
     boss: { interval: [12, 16], step: 1.6, nearMin: 0.95, fake: 0.25, firstDelay: 10 },
     cleaner: { interval: [15, 22], step: 1.8, mop: 4, firstDelay: 6 },
     juan: { interval: [13, 19], squint: 2.5, stare: 3, firstDelay: 12 },
     hr: { interval: [22, 30], step: 2.2, nearMin: 1.0, firstDelay: 16 },
     dark: { at: 20, dur: 45 },
-    activities: ['video', 'novel', 'game'],
+    activities: ['video', 'game'],
     peeks: ['front', 'side', 'back'],
     newRoute: null,
     intro: t('intro.6'),
@@ -156,18 +164,18 @@ function makeDay(round, mods, day) {
     day, name: t('day.n', { n: day }), round, mods, grade,
     boss: harder('boss'), juan: harder('juan'), hr: harder('hr'),
     dark: { at: 20, dur: DARK_DUR[grade.dark] },
-    newRoute: null,
+    newRoute: null, lesson: null,
     intro: t('intro.n', { n: DARK_DUR[grade.dark] }),
     stars: dayStars(grade),
   });
 }
-// 过关线跟着难度降：按模拟拟合后故意少降一些，让过关率逐步下降；改难度后要重新看 npm run sim
+// 过关线跟着难度降：按每秒 2 / 2.5 / 3 下的模拟拟合，降幅故意只取约 2/3，让过关率逐步下降；改难度后要重新看 npm run sim
 function dayStars(grade) {
   const b = GRADE[grade.boss], j = GRADE[grade.juan], h = GRADE[grade.hr], d = (DARK_DUR[grade.dark] - DARK_DUR[0]) / 55;
   return [
-    43 - 0.2 * b - 5.8 * j - 1.2 * h - 1.6 * d,
-    50 - 1.8 * b - 5.2 * j - 1.2 * h - 2.2 * d,
-    57 - 3.6 * b - 4.8 * j - 1.8 * h - 3.8 * d,
+    19 - 0.5 * b - 2.0 * j - 0.2 * h - 0.2 * d,
+    26 - 0.4 * b - 2.5 * j - 0.7 * h - 0.1 * d,
+    31 - 0.6 * b - 3.0 * j - 0.7 * h - 0.2 * d,
   ].map(Math.round);
 }
 for (let r = 1; r <= ROUNDS; r++) CYCLE.forEach(mods => LEVELS.push(makeDay(r, mods, LEVELS.length + 1)));

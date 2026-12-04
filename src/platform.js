@@ -1,15 +1,18 @@
 export const portal = import.meta.env.VITE_PORTAL || 'web';
+export const VERSION = import.meta.env.VITE_VERSION || '';   // 打包时写进来（package.json 的 pokiVersion）
 export const SAVE_KEY = 'daixinmoyu_proto_v1';
 let cachedSave = null;
 let xhsWritable = false;
 let pendingWrite = Promise.resolve();
 let playing = false;
 let sdk = null, isLoaded = false;
+let waiting = [];   // SDK 还没好时先攒着的埋点
 
 // 各平台不一样的功能都在这里开关
 export const FEATURES = portal === 'poki'
-  ? { salary: false, copy: false, rewardedRevive: true, inGameConfirm: true, sidePanels: true }
-  : { salary: true, copy: true, rewardedRevive: false, inGameConfirm: false, sidePanels: false };
+  ? { salary: false, copy: false, rewardedRevive: true, inGameConfirm: true, sidePanels: true, instantStart: true }
+  : { salary: true, copy: true, rewardedRevive: false, inGameConfirm: false, sidePanels: false, instantStart: false };
+// instantStart：没有封面，新玩家加载完直接进第一天，老玩家直接进日历
 // Poki 正式包里不留调试入口
 export const DEBUG = !(portal === 'poki' && import.meta.env.PROD);
 
@@ -18,14 +21,15 @@ export async function initPlatform() {
     // 方向键、空格、滚轮不能带着外面的网页一起滚
     window.addEventListener('keydown', e => { if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault(); });
     window.addEventListener('wheel', e => e.preventDefault(), { passive: false });
-    const init = (async () => {
+    (async () => {                              // 不等它：SDK 再慢也不耽误加载
       await window.PokiSDK.init();
       sdk = window.PokiSDK;
       sdk.movePill?.(15, 0);                    // 手机上 Poki 的小按钮往下挪，别挡住顶栏
+      const queued = waiting; waiting = null;
+      queued.forEach(e => measure(...e));
       if (isLoaded) sdk.gameLoadingFinished();  // SDK 比游戏还慢的时候补报
       if (playing) sdk.gameplayStart();
     })().catch(() => { /* 广告拦截等：没有 SDK 也照常玩 */ });
-    await Promise.race([init, new Promise(ok => setTimeout(ok, 4000))]);
   }
   if (portal === 'xiaohongshu') {
     const host = window.xhs?.miniTool;
@@ -55,6 +59,12 @@ export function setPlaying(active) {
   playing = active;
   if (active) sdk?.gameplayStart();
   else sdk?.gameplayStop();
+}
+// 埋点：分类、对象、动作。SDK 没好先攒着，没有 SDK 就丢掉，绝不影响游戏
+export function measure(category, what, action) {
+  if (portal !== 'poki') return;
+  if (!sdk) { if (waiting && waiting.length < 60) waiting.push([category, what, action]); return; }
+  try { sdk.measure?.(category, String(what), action); } catch (e) { /* 埋点出错不管 */ }
 }
 // 插屏：每次要开始玩之前都叫一下，放不放由 Poki 决定（官方要求不要自己加计时或次数）
 export async function commercialBreak(mute) {

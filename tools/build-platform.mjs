@@ -3,6 +3,7 @@ import { build as bundle } from 'esbuild';
 import { zipSync } from 'fflate';
 import { readdir, readFile, writeFile, copyFile, unlink, rm } from 'node:fs/promises';
 import { resolve, relative, join } from 'node:path';
+import { pokiSplash } from './poki-html.mjs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -10,6 +11,9 @@ const target = process.argv[2];
 if (!['wechat','xiaohongshu','poki'].includes(target)) throw Error('Expected wechat, xiaohongshu or poki');
 const out = resolve(root, 'release', target);
 const wx = target === 'wechat', xhs = target === 'xiaohongshu', poki = target === 'poki';
+// Poki 的版本号：package.json 的 pokiVersion，或者 npm run build:poki -- 1.1
+const version = poki ? process.argv[3] || JSON.parse(await readFile(join(root,'package.json'),'utf8')).pokiVersion : '';
+if (poki && !/^\d+(\.\d+)+$/.test(version)) throw Error('Bad version: '+version);
 const template = await readFile(join(root, 'index.html'), 'utf8');
 const write = (name, data) => writeFile(join(out, name), data);
 const json = (name, data) => write(name, JSON.stringify(data, null, 2));
@@ -17,7 +21,7 @@ const json = (name, data) => write(name, JSON.stringify(data, null, 2));
 async function game(clean) {
   return build({root, configFile:false, base:'./', // Poki 带英文、法文；其他平台只有中文
     resolve:poki?{alias:[{find:/^\.\/tables\.js$/,replacement:join(root,'src/text/tables.poki.js')}]}:{},
-    define:{'import.meta.env.VITE_PORTAL':JSON.stringify(target)},
+    define:{'import.meta.env.VITE_PORTAL':JSON.stringify(target),'import.meta.env.VITE_VERSION':JSON.stringify(version)},
     build:{outDir:out,emptyOutDir:clean,target:xhs?'chrome61':'es2019',modulePreload:false,
       rollupOptions:{input:join(root,'src/main.js'),output:{
         format:wx?'cjs':xhs?'iife':'es',entryFileNames:'app.js',
@@ -44,6 +48,7 @@ if (wx) {
   }
   await bundle({entryPoints:[join(root,'src/hosts/install-wechat.js')],bundle:true,platform:'neutral',format:'cjs',minify:true,target:'es2019',outfile:join(out,'adapter.js')});
   // Keep the simulator's startup independent of the subpackage service.
+  await unlink(join(out,'assets/loading.jpg'));   // Poki 网页加载画面用的
   for (const name of await readdir(join(out,'assets'))) {
     const path = join(out,'assets',name);
     const original = await readFile(path);
@@ -59,7 +64,7 @@ if (wx) {
   if (Object.keys(priorPrivate).length) await json('project.private.config.json',priorPrivate);
 
 } else {
-  let html = template;
+  let html = poki ? pokiSplash(template) : template;
   const style = html.match(/<style>([\s\S]*?)<\/style>/);
   await write('style.css', style[1]);
   html = html.replace(style[0],'<link rel="stylesheet" href="./style.css">');
@@ -74,8 +79,19 @@ if (wx) {
     html=html.replace('<script type="module" src="./src/main.js"></script>','<script src="./boot.js"></script><script src="./app.js"></script>');
   } else {
     // 标题、语言由游戏按浏览器设；没有月薪弹窗；SDK 放在 head
-    html = html.replace(/<div id="salary">[\s\S]*?(?=<script)/,'').replace('<html lang="zh-CN">','<html lang="en">').replace(/<title>[^<]*<\/title>/,'<title>Slack Off</title>')
-      .replace('</head>','<script src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>\n</head>').replace('./src/main.js','./app.js');
+    html = html.replace(/<div id="salary">[\s\S]*?(?=<script)/,'').replace('<html lang="zh-CN">','<html lang="en" data-version="'+version+'">').replace(/<title>[^<]*<\/title>/,'<title>Slack Off</title>')
+      .replace('</head>',first.output.filter(c=>c.type==='chunk').map(c=>'<link rel="modulepreload" href="./'+c.fileName+'">\n').join('')
+        +'<script defer src="https://game-cdn.poki.com/scripts/v2/poki-sdk.js"></script>\n</head>').replace('./src/main.js','./app.js');
+    // 图片压小：手机网络下也要几秒内能玩
+    const {default: sharp} = await import('sharp');
+    for (const name of await readdir(join(out,'assets'))) {
+      const path = join(out,'assets',name);
+      if (/^(it|juan)_|^player_[23]|^s2\.|^e5\./.test(name)) { await unlink(path); continue; }   // 画面里没用到
+      if (!/\.(png|jpg)$/.test(name)) continue;
+      const original = await readFile(path), image = sharp(original);
+      const packed = await (name.endsWith('.png') ? image.png({palette:true,quality:90}) : image.jpeg({quality:78,mozjpeg:true})).toBuffer();
+      if (packed.length < original.length) await writeFile(path,packed);
+    }
     if (/[\u3400-\u9fff]/.test(html)) throw Error('Chinese text left in the Poki page');
   }
   await write('index.html',html);
@@ -97,6 +113,8 @@ if (wx) {
 }
 const zip=zipSync(entries,{level:6});
 if (xhs && zip.length>10*1024*1024) throw Error('Xiaohongshu zip exceeds 10 MiB');
-await writeFile(out+'.zip',zip);
-console.log(target+'.zip: '+zip.length+' bytes');
+const zipName = poki ? 'slack-off-poki-'+version+'.zip' : target+'.zip';   // 例：release/slack-off-poki-1.0.zip
+if (poki) await rm(out+'.zip',{force:true});                    // 以前不带版本号的，免得传错
+await writeFile(join(out,'..',zipName),zip);
+console.log(zipName+': '+zip.length+' bytes');
 

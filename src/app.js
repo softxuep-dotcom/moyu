@@ -6,7 +6,8 @@ import * as R from './ui/render.js';
 import { screenDims } from './engine/layout.js';
 import { getRenderScale } from './engine/displayResolution.js';
 import { addRecord } from './logic/records.js';
-import { t, nextLang, setLang } from './text/index.js';
+import { t, lang, nextLang, setLang } from './text/index.js';
+import { track } from './analytics.js';
 
 // ---------- 存档（只存本机） ----------
 import { portal, DEBUG, readSave, persistSave, setPlaying, commercialBreak, rewardedBreak, FEATURES } from './platform.js';
@@ -22,6 +23,10 @@ function loadSave() {
       // 以前打通周六的存档：直接解锁后面新增的日子
       const top = Math.max(0, ...Object.keys(s.cleared).filter(k => s.cleared[k]).map(Number));
       s.unlocked = Math.min(LEVELS.length, Math.max(s.unlocked, top + 1));
+      // 1.1 换了第二到四天的出场顺序：这几天的课按新内容重上一次
+      if (!s.order2) { [2, 3, 4].forEach(d => delete s.tutSeen[d]); s.order2 = 1; }
+      // 1.1 第三天保洁的课改成无字的新课：重上一次
+      if (!s.order3) { delete s.tutSeen[3]; s.order3 = 1; }
       return s;
     }
   } catch (e) { /* 隐私模式等情况读不到，直接用默认 */ }
@@ -39,14 +44,15 @@ export function createApp(scene, P) {
   initSound();
   let adPending = false;
   const app = {
-    screen: 'cover',       // cover | menu | intro | play | result | settings | rank
+    screen: FEATURES.instantStart ? 'menu' : 'cover', // cover（Poki 没有） | menu | intro | play | result | settings | rank
     rankDay: 0, lastRecord: null, // 战绩榜当前看哪一天；刚上榜的那一局
-    levelIndex: 0, page: 0, activity: null, game: null, seed: null,
+    caughtT: 9, levelIndex: 0, page: 0, activity: null, game: null, seed: null,
     overlay: null,         // null | pause | hidden | countdown
     countdown: 0,
     buttons: [], pressedId: null,
     ui: { dragOverToggle: false },
     result: null, flash: null, resetAsk: 0, time: 0, debug: false,
+    kbd: false,            // 玩家最近一次用的是键盘：提示画键帽，否则画手势（和屏幕横竖无关）
     // 工作画面的表格贴图，按画面尺寸和清晰度生成一次
     sheetKey: view => R.sheetTexture(scene, view.w, view.h, Math.max(1, Math.min(3, getRenderScale()))),
   };
@@ -59,6 +65,7 @@ export function createApp(scene, P) {
   // ---------- 流程 ----------
   // 日历翻到：刚玩的那一天所在的周；刚打开游戏时是最新解锁的那一周
   function goMenu() {
+    track.leave();
     app.page = Math.floor((app.game || app.screen === 'intro' ? app.levelIndex : app.screen === 'settings' || app.screen === 'rank' ? app.page * DAYS_PER_PAGE : save.unlocked - 1) / DAYS_PER_PAGE);
     app.screen = 'menu'; app.game = null; app.overlay = null; }
   const curLevel = () => LEVELS[app.levelIndex];
@@ -71,7 +78,8 @@ export function createApp(scene, P) {
   function startPlay(replayTutorial = false) {
     const lv = curLevel();
     app.game = G.create(app.levelIndex, { activity: app.activity, tutorial: replayTutorial || !save.tutSeen[lv.day], seed: app.seed });
-    app.screen = 'play'; app.overlay = null; app.ui.dragOverToggle = false;
+    track.begin(app.game);
+    app.screen = 'play'; app.overlay = null; app.ui.dragOverToggle = false; app.cheer = null;
   }
   function goResult() {
     const g = app.game, lv = g.lv;
@@ -89,13 +97,15 @@ export function createApp(scene, P) {
     app.lastRecord = rank ? { day: lv.day, rank } : null;
     writeSave();
     app.result = {
-      result: g.result, stars, moyu: g.moyu, target: lv.target, levelName: lv.name,
+      at: app.time, result: g.result, stars, moyu: g.moyu, target: lv.target, levelName: lv.name,
       minutes: Math.round(g.moyuSeconds * C.GAME_MINUTES / G.daySeconds(g)),
       closeCalls: g.stats.closeCalls, falseAlarms: g.stats.falseAlarms, revived: g.reviveUsed,
       coins, rank, hasNext: win && app.levelIndex + 1 < LEVELS.length, allClear: win && app.levelIndex + 1 === LEVELS.length, income: 0,
     };
     updateIncome();
     app.screen = 'result';
+    track.result(win, stars);
+    track.see('result', [app.result.hasNext ? ['button', 'result-next'] : ['button', 'result-again']]);
     playSound(win ? 'win' : 'lazy');
   }
   function updateIncome() {
@@ -152,6 +162,10 @@ export function createApp(scene, P) {
   async function onButton(id) {
     if (adPending) return;
     if (id !== 'sound') playSound('tap');
+    if (id === 'revive') track.interact('rewarded', 'revive');
+    else if (id === 'next') track.interact('button', 'result-next');
+    else if (id === 'retry') track.interact('button', app.screen === 'result' ? 'result-again' : 'caught-retry');
+    else if (id === 'tutorial') track.event('tutorial', 'replay', 'selected');
     // 插屏：只在“马上要开始玩”的时候给机会（开始、重来、教学、继续），去说明页和日历不给
     if (id === 'start' || id === 'tutorial' || id === 'retry' || id === 'resume') await withAd(() => commercialBreak(mute));
     if (id.indexOf('day:') === 0) { goIntro(+id.slice(4)); return; }
@@ -176,7 +190,7 @@ export function createApp(scene, P) {
       case 'next': goIntro(app.levelIndex + 1); break;
       case 'settings': app.screen = 'settings'; break;
       case 'rank': if (C.SHOW_RANK) app.screen = 'rank'; break;
-      case 'language': setLang(nextLang()); break;
+      case 'language': track.event('language', nextLang(), 'selected'); setLang(nextLang()); break;
       case 'sound': save.sound = !save.sound; mute(false); playSound('tap'); writeSave(); break;
       case 'salary': askSalary(); break;
       case 'copy': copyShare(); break;
@@ -198,6 +212,7 @@ export function createApp(scene, P) {
   function pointerDown(pt) {
     if (adPending) return;
     unlockSound();
+    app.kbd = false;
     const ptr = { x: pt.x, y: pt.y, sx: pt.x, sy: pt.y, st: performance.now(), role: null, btn: null };
     pointers.set(pt.id, ptr);
     if (app.overlay === 'countdown') return;
@@ -268,6 +283,7 @@ export function createApp(scene, P) {
     if (KEY_PEEK[e.code] || e.code === 'Space') e.preventDefault();
     if (e.repeat || adPending) return;
     unlockSound();
+    if (KEY_PEEK[e.code] || KEY_PHONE[e.code] || e.code === 'Space') app.kbd = true;
     if ((e.code === 'Escape' || e.code === 'KeyP') && app.overlay === 'pause') { onButton('resume'); return; }
     if (app.screen !== 'play' || app.overlay || !g) return;
     if (e.code === 'Escape' || e.code === 'KeyP') { onButton('pause'); return; }
@@ -301,19 +317,29 @@ export function createApp(scene, P) {
     for (const ev of g.events) {
       if (ev.type === 'arrive') playSound(ev.who === 'hr' ? 'heels' : 'near');
       else if (ev.type === 'work' || ev.type === 'rest' || ev.type === 'peek') playSound('tap');   // 切换、看一眼：普通按钮声
-      else if (ev.type === 'caught') playSound('caught');
-      else if (ev.type === 'star') playSound('star', { rate: [1, 1, 1.122, 1.26][ev.n] });
+      else if (ev.type === 'caught') { app.caughtT = 0; track.caught(ev.by); playSound('caught'); }
+      else if (ev.type === 'star') { track.star(ev.n); app.cheer = { t: 0, stars: ev.n, text: t('toast.star.' + ev.n) }; playSound('star', { rate: [1, 1, 1.122, 1.26][ev.n] }); }
+      else if (ev.type === 'judge') track.event('judge', ev.what, ev.action);   // 教学后第二次遇到：看懂没有
+      else if (ev.type === 'dodged') { app.cheer = { t: 0, stars: 0, text: t('toast.dodged') }; playSound('star'); }
       else playSound(ev.type);
     }
     g.events.length = 0;
   }
   function tick(dt) {
-    setPlaying(!document.hidden && app.screen === 'play' && app.game?.state === 'play' && !app.overlay && !adPending);
+    const playing = !document.hidden && app.screen === 'play' && app.game?.state === 'play' && !app.overlay && !adPending
+      && app.game.tut?.step !== 'start';   // 第一天要等玩家动手才算开始玩
+    setPlaying(playing);
     app.time += dt;
     if (app.resetAsk > 0) app.resetAsk -= dt;
+    if (app.cheer && !app.overlay) { app.cheer.t += dt; if (app.cheer.t > 1.7) app.cheer = null; }
     if (app.flash) { app.flash.t -= dt; if (app.flash.t <= 0) app.flash = null; }
     if (app.screen !== 'play' || !app.game) return;
     const g = app.game;
+    track.frame(playing, g.tutEnabled && !save.tutSeen[g.lv.day]);
+    if (g.state === 'caught' && !app.overlay) {
+      app.caughtT += dt;
+      if (app.caughtT >= 1.1) track.see('caught' + g.reviveUsed, [['button', 'caught-retry'], ...(FEATURES.rewardedRevive && !g.reviveUsed ? [['rewarded', 'revive']] : [])]);
+    }
     if (app.overlay === 'countdown') {
       const before = Math.ceil(app.countdown);
       app.countdown -= dt;
@@ -324,6 +350,7 @@ export function createApp(scene, P) {
     if (app.overlay) return;
     G.update(g, dt);
     processEvents(g);
+    if (g.tutEnabled && !g.tut && !save.tutSeen[g.lv.day]) track.frame(playing, true);   // 最后一步走完
     if (g.tutEnabled && !g.tut && !save.tutSeen[g.lv.day]) { save.tutSeen[g.lv.day] = true; writeSave(); }
     if (g.state === 'done') goResult();
   }
@@ -349,14 +376,22 @@ export function createApp(scene, P) {
       case 'intro': R.drawIntro(P, app, curLevel(), app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
       case 'play':
         R.drawPlay(P, app, app.game, d, app.time);
-        if (app.game.state === 'caught') R.drawCaught(P, app, app.game, d);
+        // 先定格一拍：看清是哪一刻、手机还在手上，再出结算
+        if (app.game.state === 'caught') { if (app.caughtT < 1.1) R.drawCaughtFreeze(P, app, app.game, d); else R.drawCaught(P, app, app.game, d); }
         if (app.overlay === 'pause' || app.overlay === 'hidden') R.drawPause(P, app, d);
         if (app.overlay === 'countdown') R.drawCountdown(P, Math.ceil(app.countdown), d);
         break;
-      case 'result': R.drawResult(P, app, app.result, save, d); break;
+      case 'result': R.drawResult(P, app, app.result, save, d, app.time); break;
     }
     if (app.flash) drawFlash(d);
     P.end();
+  }
+
+  // ---------- 进游戏 ----------
+  track.event('language', lang, 'loaded');
+  if (FEATURES.instantStart) {
+    if (save.unlocked === 1 && !save.tutSeen[1]) { goIntro(0); startPlay(); }
+    else goMenu();
   }
 
   // ---------- 调试入口 ----------

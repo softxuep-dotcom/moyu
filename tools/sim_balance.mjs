@@ -1,5 +1,6 @@
 // 平衡模拟：像真人的机器人各打 N 局，输出首次过关率、三星率、输给谁、放松值分布。
 // 用法：node tools/sim_balance.mjs . [局数=200] [关卡下标 0-35，逗号分隔] [玩家，逗号分隔]
+// 每秒点几下（tps）按 Poki 1.0 真人数据下调（原来 6 / 4.5 / 5，高估了第二天以后的过关率）
 // 玩家：skilled 熟练（先切回工作再看是谁）· novice 新手（一见影子就切、看完就忘、反应慢）· careless 不看旁边、停电也不抬头
 // 机器人不会无聊也不会手滑，结果只能当参考，真人试玩为准。
 import { Game as G } from '../src/logic/game.js';
@@ -7,9 +8,9 @@ import { LEVELS } from '../src/logic/config.js';
 const DT = 1 / 60;
 const P = {
   //        反应时间      走神概率/多花秒数   看旁边间隔      停电时看前方间隔   刷视频每秒按几下
-  skilled:  { react: [0.5, 0.9], lapse: 0.05, slip: 1.2, side: [3.2, 4.8], dark: [2.0, 3.0], verify: true, tps: 6 },
-  novice:   { react: [0.7, 1.2], lapse: 0.08, slip: 1.5, side: [4.5, 7.5], dark: [3.0, 4.5], verify: false, tps: 4.5 },
-  careless: { react: [0.6, 1.0], lapse: 0.05, slip: 1.2, side: null, dark: null, verify: false, tps: 5 },
+  skilled:  { react: [0.5, 0.9], lapse: 0.05, slip: 1.2, side: [3.2, 4.8], dark: [2.0, 3.0], verify: true, tps: 3 },
+  novice:   { react: [0.7, 1.2], lapse: 0.08, slip: 1.5, side: [4.5, 7.5], dark: [3.0, 4.5], verify: false, tps: 2 },
+  careless: { react: [0.6, 1.0], lapse: 0.05, slip: 1.2, side: null, dark: null, verify: false, tps: 2.5 },
 };
 
 export function run(li, who, seed, act, revive, tps) {

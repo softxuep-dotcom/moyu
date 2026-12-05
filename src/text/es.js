@@ -1,5 +1,11 @@
 // Español (Poki). Adaptado, no traducido palabra por palabra. Neutro para España y Latinoamérica (tú).
 export default {
+  'ending.double': 'Ver anuncio\nMonedas ×2', 'ending.noReward': 'Anuncio no completado. Sin recompensa.',
+  'ending.caught': '¡Te pillaron!',
+  'ending.win': '¡Fin de la jornada!',
+  'ending.score': 'Descanso {n}',
+  'ending.retry': 'Reintentar',
+
   'lang.name': 'Español',
   'title': 'Slack Off',
 
@@ -35,7 +41,7 @@ export default {
   'tut.3.wait': 'Teléfono guardado antes de que aparte la mirada: ¡a salvo!\nEspera a que vuelva a lo suyo…',
   'tut.4.peek': '¡Hay un reflejo en tu teléfono!\nPulsa «Detrás»',
   'tut.4.switch': '¡Es RR. HH., justo detrás!\nPulsa «Volver al trabajo»',
-  'tut.4.wait': 'Deja un reflejo, nunca una sombra.\nEspera a que se vaya…',
+  'tut.4.wait': 'Sigue trabajando. Aún está detrás de ti.',
   'tut.5.peek': '¡Apagón! Ya no se ven las sombras.\nPulsa «Delante» para mirar el pasillo',
   'tut.5.release': 'No hay nadie. Sigue,\npero mira a menudo hasta que vuelva la luz',
 

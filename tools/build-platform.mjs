@@ -42,15 +42,19 @@ if (wx) {
   const {default: sharp} = await import('sharp');
   await sharp(await readFile(join(out,'assets/office-map.webp'))).jpeg({quality:88}).toFile(join(out,'assets/office-map.jpg'));
   await unlink(join(out,'assets/office-map.webp'));
+  await sharp(await readFile(join(out,'assets/office-endings.webp'))).jpeg({quality:90}).toFile(join(out,'assets/office-endings.jpg'));
+  await unlink(join(out,'assets/office-endings.webp'));
   const bindings = 'window self document navigator location screen performance Image HTMLImageElement HTMLCanvasElement HTMLElement HTMLVideoElement CanvasRenderingContext2D WebGLRenderingContext WebGL2RenderingContext Event CustomEvent XMLHttpRequest localStorage URLSearchParams requestAnimationFrame cancelAnimationFrame fetch'.split(' ');
   for (const chunk of first.output.filter(entry=>entry.type==='chunk')) {
     await write(chunk.fileName,'(function(globalThis){const {'+bindings.join(',')+'}=globalThis;\n'+chunk.code+'\n})(require("./adapter.js").host);');
   }
   await bundle({entryPoints:[join(root,'src/hosts/install-wechat.js')],bundle:true,platform:'neutral',format:'cjs',minify:true,target:'es2019',outfile:join(out,'adapter.js')});
   // Keep the simulator's startup independent of the subpackage service.
+  await rm(join(out,'assets/sunset-office.png'),{force:true}); // 已移除的页面背景
   await unlink(join(out,'assets/loading.jpg'));   // Poki 网页加载画面用的
   for (const name of await readdir(join(out,'assets'))) {
     const path = join(out,'assets',name);
+    if (/^(it|juan)_|^player_[23]|^s2\.|^e5\./.test(name)) { await unlink(path); continue; }
     const original = await readFile(path);
     const image = sharp(original);
     const packed = name.endsWith('.png')

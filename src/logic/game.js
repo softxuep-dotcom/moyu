@@ -130,6 +130,13 @@ function updateWalker(g, w, dt) {
 
     case 'inspect':
       w.phase = 'return'; w.node = 3; w.wait = returnStep(w);
+      if (w.kind === 'hr') {
+        if (g.tut?.day === 4 && g.tut.step === 'wait') {
+          g.hrLessonSafeAt = g.clock;
+          g.judged.hrLessonTrip = w.outAt;
+          g.hint = null;
+        } else recordHrFollowup(g, 'safe');
+      }
       if (g.lv.day === 1) g.events.push({ type: 'dodged' });   // 新手关：大字祝贺
       else toast(g, t(w.kind === 'hr' ? 'toast.hr.leave' : 'toast.boss.leave'));
       break;
@@ -163,9 +170,16 @@ function checkHands(g, by) {
   }
 }
 
+function recordHrFollowup(g, action) {
+  if (g.judged.hrLessonTrip == null || g.hr.outAt === g.judged.hrLessonTrip || g.judged.hrFollowup) return;
+  g.judged.hrFollowup = true;
+  g.events.push({ type: 'judge', what: 'hr-2', action });
+}
+
 function catchPlayer(g, by) {
   g.state = 'caught';
   const why = caughtWhy(g, by);
+  if (by === 'hr') recordHrFollowup(g, why);
   g.caught = { by, why, cue: caughtCue(g, by, why), snap: snapshot(g) };
   g.peek = null;
   g.events.push({ type: 'caught', by });
@@ -423,7 +437,7 @@ function tutorialStep(g) {
         break;
       case '4:wait':
         if (g.hr.phase === 'home') g.tut = null;
-        else if (g.hands === 'keyboard') g.hint = { text: t('tut.4.wait'), target: null };
+        else if (g.hands === 'keyboard' && g.hr.phase !== 'return') g.hint = { text: t('tut.4.wait'), target: null };
         break;
 
       // 周五：停电

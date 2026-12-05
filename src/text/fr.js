@@ -1,5 +1,11 @@
 // Français (Poki). Adapté, pas traduit mot à mot.
 export default {
+  'ending.double': 'Voir une pub\nPièces ×2', 'ending.noReward': 'Pub non terminée. Aucun bonus.',
+  'ending.caught': 'Repéré !',
+  'ending.win': 'Journée finie !',
+  'ending.score': 'Détente {n}',
+  'ending.retry': 'Réessayer',
+
   'lang.name': 'Français',
   'title': 'Slack Off',
 
@@ -35,7 +41,7 @@ export default {
   'tut.3.wait': 'Téléphone rangé avant qu’il se détourne : sauvé !\nAttends qu’il reprenne son travail…',
   'tut.4.peek': 'Il y a un reflet sur ton téléphone !\nAppuie sur « Derrière »',
   'tut.4.switch': 'C’est la RH, juste derrière toi !\nAppuie sur « Au travail »',
-  'tut.4.wait': 'La RH laisse un reflet, jamais d’ombre.\nAttends qu’elle parte…',
+  'tut.4.wait': 'Elle est encore derrière toi. Continue à travailler.',
   'tut.5.peek': 'Panne ! On ne voit plus les ombres.\nAppuie sur « Devant » pour vérifier le couloir',
   'tut.5.release': 'Personne. Continue,\nmais vérifie souvent jusqu’au retour du courant',
 

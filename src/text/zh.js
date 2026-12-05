@@ -1,6 +1,8 @@
 // 中文（微信版）。{x} 是变量
 export default {
   'lang.name': '中文',
+  'ending.caught': '被发现了', 'ending.win': '下班啦',
+  'ending.score': '放松值 {n}', 'ending.retry': '再试一次',
   'title': '熬到六点',
 
   'act.video': '刷短视频', 'act.video.hint': '快点手机屏幕，点一下涨一次', 'act.video.desc': '点得越快，涨得越快',
@@ -37,7 +39,7 @@ export default {
   'tut.3.wait': '他看你时别拿手机。\n等他转回去…',
   'tut.4.peek': '手机屏幕上有个反光的人影！\n点「看身后」',
   'tut.4.switch': '是 HR，她要来找你填表！\n点「切回工作」',
-  'tut.4.wait': '她只会留下反光，不会有影子。\n等她走开…',
+  'tut.4.wait': '她还在身后，先保持工作。',
   'tut.5.peek': '停电了，桌上看不到影子。\n点「看前方」，自己看看有没有人',
   'tut.5.release': '现在没人，继续休息。\n来电之前隔几秒看一眼',
 

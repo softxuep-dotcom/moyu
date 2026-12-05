@@ -10,9 +10,9 @@ import UI from '../ui-manifest.json';
 import { BASE_W as W, playLayout, blockTop, bgFit } from '../engine/layout.js';
 
 export const COL = {
-  bg: '#F4E5D1', ink: '#473A35', sub: '#705D54', faint: '#796D62', line: '#B8A18C',
-  teal: '#497461', coral: '#A85436', amber: '#A46124', blue: '#455974', purple: '#796780',
-  panel: '#FFF5E7', outline: '#473A35',
+  bg: '#FFF0D8', ink: '#503326', sub: '#705D54', faint: '#796D62', line: '#C6A27E',
+  teal: '#68783D', coral: '#B34F37', amber: '#A46124', blue: '#455974', purple: '#796780',
+  panel: '#FFF5E2', outline: '#503326',
 };
 
 const OFFICE_MAP = portal === 'wechat' ? 'assets/office-map.jpg' : 'assets/office-map.webp';
@@ -20,6 +20,8 @@ const OFFICE_MAP = portal === 'wechat' ? 'assets/office-map.jpg' : 'assets/offic
 // 所有要加载的图（键就是路径）。firstDay：只要第一天用得到的（Poki 新玩家先加载这些，其余进游戏后再补）
 export function allImagePaths(firstDay = false) {
   const out = [OFFICE_MAP];
+  out.push(ENDING_ART);
+
   if (firstDay) {
     ['b1', 'b1_hand', 'b2', 'b2_open', 'e1', 'desk-shadow'].forEach(k => out.push(M[k].src));
     M.videos.slice(0, 3).forEach(s => out.push(s));
@@ -92,13 +94,7 @@ function pulse(time, speed) { return 0.5 + 0.5 * Math.sin(time * (speed || 6)); 
 // 宽屏的整页背景：两侧淡淡的办公室，中间一列保持纯色好读
 function pageBg(P, d) {
   fullRect(P, d, COL.bg);
-  if (!FEATURES.sidePanels || d.ox < 60) return;
   P.translate(0, 0);
-  P.setAlpha(0.35);
-  drawImgCover(P, M.s3.src, { x: 0, y: 0, w: d.W, h: d.H });
-  P.setAlpha(1);
-  P.rect(d.ox - 24, 0, 798, d.H, COL.bg);
-  P.rect(d.ox - 24, 0, 4, d.H, COL.line); P.rect(d.ox + 770, 0, 4, d.H, COL.line);
 }
 function fullRect(P, d, color) {
   const tx = P.tx, ty = P.ty;
@@ -107,9 +103,10 @@ function fullRect(P, d, color) {
 function button(P, app, id, r, label, opts) {
   opts = opts || {};
   const pressed = app && app.pressedId === id;
-  const radius = opts.radius || 18;
+  const radius = opts.radius || Math.min(58, r.h / 2);
   P.box(r.x, r.y + 5, r.w, r.h, radius, COL.outline);
-  P.box(r.x, r.y + (pressed ? 3 : 0), r.w, r.h, radius, opts.fill || COL.ink, opts.stroke || COL.outline, opts.lw || 3);
+  P.box(r.x, r.y + (pressed ? 3 : 0), r.w, r.h, radius, opts.fill || COL.teal, opts.stroke || COL.outline, opts.lw || 3);
+  P.box(r.x + 5, r.y + (pressed ? 3 : 0) + 4, r.w - 10, r.h - 9, Math.max(2, radius - 4), null, 'rgba(255,241,202,0.58)', 2);
   const size = opts.size || 34;
   const width = Math.max(...label.split('\n').map(line => P.measure(line, size, true)));
   const fit = Math.min(size, Math.floor(size * (r.w - 24) / Math.max(width, 1)));
@@ -365,6 +362,22 @@ const BACKPOS_IMG = {};
 Object.keys(BACKPOS).forEach(n => { BACKPOS_IMG[n] = imgPos(BACKPOS[n]); });
 function hrPose(w) { return w.phase === 'return' ? 3 : w.node === 4 ? 2 : w.node === 1 ? 0 : 1; }
 
+// First HR lesson: show the inspection ending in a small rear-view inset.
+function drawHrLessonInset(P, g, view) {
+  if (g.state !== 'play' || g.tut?.day !== 4 || g.tut.step !== 'wait' || g.peek) return;
+  const hr = g.hr;
+  if (hr.phase === 'home' || (hr.phase === 'return' && !(g.clock - g.hrLessonSafeAt < 0.55))) return;
+  const x = view.x + view.w - 302, y = view.y + 202, w = 280, h = 206;
+  P.box(x - 4, y - 4, w + 8, h + 8, 4, COL.outline);
+  P.imageSub(M.b4.src, 290, 300, 640, 470, x, y, w, h);
+  if (hr.phase === 'return') return;
+  const leaving = hr.phase === 'inspect' ? Math.max(0, 1 - hr.wait / 1.5) : 0;
+  const walk = leaving * leaving * (3 - 2 * leaving);
+  const height = 178 - 100 * walk;
+  drawSprite(P, 'hr', leaving > 0 ? 3 : hrPose(hr), x + 92 + 103 * walk,
+    y + 198 - 35 * walk, height);
+}
+
 function drawBack(P, g, view) {
   const f = fitOf('b4', view);
   if (!drawBg(P, 'b4', f, view)) { missing(P, view, 'B4'); return; }
@@ -495,6 +508,7 @@ export function drawPlay(P, app, g, d, time) {
     }
     drawPeripheral(P, g, view, g.hands === 'phone');
   }
+  drawHrLessonInset(P, g, view);
   if (g.lv.day === 1) drawDayOne(P, g, view);
   if (Game.isDark(g)) drawDark(P, g, L);
   if (g.falseAlarmT > 0) drawFalseAlarm(P, g, view);
@@ -521,12 +535,14 @@ function drawHUD(P, app, g, L) {
   const mins = C.START_MINUTES + Math.floor(g.t / Game.daySeconds(g) * C.GAME_MINUTES);
   const hh = Math.floor(mins / 60), mm = mins % 60;
   const day = g.lv.name + '  ' + hh + ':' + String(mm).padStart(2, '0');
+  P.box(16, y0 + 16, 718, 88, 36, COL.line);
+  P.box(16, y0 + 12, 718, 88, 36, COL.panel, COL.outline, 3);
   P.text(day, 40, y0 + 55, 36, COL.ink, 'left', true);
   const x1 = Math.max(330, 64 + P.measure(day, 36, true));
   if (Game.isDark(g)) P.text(t('hud.dark', { n: Math.ceil(Game.darkLeft(g)) }), x1, y0 + 57, 24, COL.coral, 'left', true, cap(570 - x1));
   else P.text(t('hud.off'), x1, y0 + 57, 24, COL.sub, 'left', false, cap(570 - x1));
   const pz = L.pause;
-  P.box(pz.x, pz.y, pz.w, pz.h, 18, '#E6E1D5');
+  P.box(pz.x, pz.y, pz.w, pz.h, 20, '#F2C894', COL.outline, 3);
   P.box(pz.x + 27, pz.y + 20, 10, 34, 3, COL.ink);
   P.box(pz.x + 45, pz.y + 20, 10, 34, 3, COL.ink);
   app.buttons.push({ id: 'pause', rect: { x: pz.x + P.tx, y: pz.y, w: pz.w, h: pz.h } });
@@ -536,7 +552,7 @@ function drawHUD(P, app, g, L) {
   const maxV = g.lv.stars[2];
   if (bump > 0) { P.setAlpha(bump); P.box(bx - 5, by - 5, bw + 10, bh + 10, 17, '#F6C768'); P.setAlpha(1); }
   if (Game.lesson2(g) === 'leave' && g.tut.t < 1.2) { P.setAlpha(pulse(g.tut.t, 12)); P.box(bx - 8, by - 8, bw + 16, bh + 16, 18, '#7FD8B4'); P.setAlpha(1); }
-  P.box(bx, by, bw, bh, 12, '#E2DCCF');
+  P.box(bx, by, bw, bh, 12, '#E8CFAE', COL.line, 2);
   const fr = Math.min(1, g.moyu / maxV);
   // 按住打小游戏：这一局快要到手的分先画成浅色，松手就没了
   if (g.holding && g.round > 0) {
@@ -616,7 +632,10 @@ function drawControls(P, app, g, L, time) {
   const alarm = g.lv.day === 1 && phone && !g.peek && Game.shadowLevel(g) > 0;
   const fill = alarm ? COL.coral : phone ? COL.blue : g.hands === 'keyboard' ? COL.teal : '#9CA3AF';
   if (app.ui.dragOverToggle) P.box(tg.x - 6, tg.y - 6, tg.w + 12, tg.h + 12, 34, null, COL.amber, 6);
-  iconButton(P, tg, pop(g.toggleT) * (alarm ? 1 + 0.035 * pulse(time, 14) : 1), { icon: phone || g.hands === 'toKeyboard' ? 'work' : 'phone', label: t('hands.' + g.hands), size: 42, color: '#FFFFFF', fill });
+  const sinceSafe = g.clock - g.hrLessonSafeAt;
+  const lessonPulse = sinceSafe >= 0 && sinceSafe < 0.48 && g.hands === 'keyboard'
+    ? 1 + 0.07 * Math.sin(Math.PI * sinceSafe / 0.48) : 1;
+  iconButton(P, tg, lessonPulse * pop(g.toggleT) * (alarm ? 1 + 0.035 * pulse(time, 14) : 1), { icon: phone || g.hands === 'toKeyboard' ? 'work' : 'phone', label: t('hands.' + g.hands), size: 42, color: '#FFFFFF', fill });
 }
 
 // 第一天：工作时四周一圈绿（安全）；老板走到桌前看一眼，竖个大拇指就走
@@ -841,9 +860,8 @@ function causePanels(P, c) {
     case 'early':
       if (who === 'juan') return [r => juanPic(P, r, 'stare'), r => { juanPic(P, r, 'stare'); badge(P, r, 'phone'); }, r => { juanPic(P, r, 'seat'); badge(P, r, 'phone'); }];
       return [person, r => { drawSprite(P, who, 0, r.x + r.w / 2 + 34, r.y + r.h - 48, r.h * 0.76); drawSprite(P, 'player', 0, r.x + r.w / 2 - 26, r.y + r.h - 8, r.h * 0.58); }, r => {
-        const [img, d] = who === 'hr' ? [M.b4, M.b4.door] : [M.b2, M.b2.doorL], k = Math.min((r.w - 24) / d.w, 250 / d.h);
-        if (!P.imageSub(img.src, d.x, d.y, d.w, d.h, r.x + r.w / 2 - d.w * k / 2, r.y + 18, d.w * k, d.h * k)) P.box(r.x + r.w / 2 - 60, r.y + 18, 120, 240, 6, '#B9C2C8');
-        badge(P, r, 'phone');
+        player(0)(r);
+        icon(P, 'yes', r.x + r.w * 0.77, r.y + r.h * 0.22, Math.min(r.w, r.h) * 0.31);
       }];
     case 'late':   // 手机收到一半，圈没走满
       return [cue, r => {
@@ -891,25 +909,126 @@ function causeLine(c) {
   if (c.why === 'no-look' && who !== 'juan') return t('caught.nolook.' + who);
   return null;
 }
+// The two illustrated pages share one atlas. Scores and hit regions stay live.
+const ENDING_ART = portal === 'wechat' ? 'assets/office-endings.jpg' : 'assets/office-endings.webp';
+function illustratedEnding(P, app, d, g, info, save) {
+  if (!P.has(ENDING_ART)) return false;
+  const caught = Boolean(g);
+  const who = caught && g.caught.by;
+  pageBg(P, d);
+  // Phaser already scales the logical viewport. Keep one readable content column.
+  P.translate(d.ox, blockTop(d));
+  const crop = (sx, sy, sw, sh, x, y, w, h) => {
+    const k = Math.min(w / sw, h / sh);
+    return P.imageSub(ENDING_ART, sx, sy, sw, sh, x + (w - sw*k)/2, y + (h - sh*k)/2, sw*k, sh*k);
+  };
+  const hit = (id, x, y, w, h) => app.buttons.push({ id, rect: { x: P.tx + x, y: P.ty + y, w, h } });
+  P.rect(0, 0, W, 1334, '#FFF0DC');
+  if (caught) {
+    if (who === 'hr' || who === 'juan') {
+      const scene = M[who === 'hr' ? 'e4' : 'e8'];
+      const visibleHeight = scene.w * 535 / W;
+      P.imageSub(scene.src, 0, scene.h - visibleHeight, scene.w, visibleHeight, 0, 0, W, 535);
+
+      const panels = causePanels(P, g.caught);
+      if (panels) panels.forEach((paint, i) => {
+        const x = 22 + i * 246;
+        P.box(x, 698, 213, 220, 24, COL.panel, COL.outline, 3);
+        paint({ x: x + 12, y: 710, w: 189, h: 196 });
+      });
+    } else {
+      crop(630, 0, 624, 456, 0, 0, W, 535);
+
+      for (let i = 0; i < 3; i++) {
+        crop([647,854,1055][i], 692, 178, 215, 29 + i*239, 684, 213, 234);
+        if (i < 2) P.text('›', 253 + i*239, 800, 36, COL.sub, 'center', true);
+      }
+    }
+    P.text(t('ending.caught'), 375, 606, 76, COL.ink, 'center', true, 620);
+    P.box(329, 659, 92, 7, 3, COL.coral);
+    P.text(causeLine(g.caught) || t('caught.' + (who === 'hr' || who === 'juan' ? who : 'boss') + '.why'), 375, 945, 25, COL.ink, 'center', true, 695);
+  } else {
+    if (info.result === 'win') {
+      crop(0, 0, 625, 483, 0, 0, W, 580);
+      P.text(info.allClear ? t('res.all', {n: LEVELS.length}) : t('ending.win'), 375, 646, 80, COL.ink, 'center', true, 690);
+    }
+    else {
+      drawImgCover(P, M.e7.src, { x: 0, y: 0, w: W, h: 580 });
+      P.box(14, 545, 722, 150, 62, COL.panel);
+      P.text(t('res.lazy'), 375, 625, 52, COL.ink, 'center', true, 660);
+    }
+    for (let i = 0; i < 3; i++) {
+      if (i < info.stars) crop(173, 656, 90, 88, 210 + i * 115, 706, 97, 94);
+      else starShape(P, 258 + i * 115, 753, 45, '#E9D9B9', COL.line);
+    }
+  }
+  const y = caught ? 976 : 826;
+  const score = Math.floor(caught ? g.moyu : info.moyu);
+  const target = caught ? g.lv.target : info.target;
+  P.box(27, y, 696, 119, 33, '#FFF2DF', '#DFBE9E', 4);
+  crop(44, 793, 101, 92, 42, y + 12, 104, 95);
+  P.text(t('ending.score', {n: score}), 164, y + 40, 36, COL.ink, 'left', true, 248);
+  P.box(161, y + 76, 240, 24, 12, '#ECD8C2', COL.outline, 3);
+  const fill = Math.min(1, score / Math.max(1, target)) * 232;
+  if (fill > 2) P.box(165, y + 80, fill, 16, Math.min(8, fill / 2), '#A3B56D');
+  P.line(436, y + 16, 436, y + 102, '#DCBEA3', 3);
+  crop(401, 807, 66, 66, 465, y + 23, 72, 72);
+  P.text('+' + (caught ? 0 : info.coins), 548, y + 59, 49, COL.coral, 'left', true, 155);
+  if (!caught) {
+    P.box(27, 969, 696, 142, 36, '#ECE5C9');
+    crop(40, 943, 153, 136, 39, 975, 144, 128);
+    P.text(t('res.rest', {day: info.levelName, n: info.minutes}), 199, 1011, 32, COL.ink, 'left', true, 492);
+    const pay = !FEATURES.salary ? t('res.stats', { n: info.closeCalls, m: info.falseAlarms }) : save.salary > 0 ? t('res.pay', {n: info.income.toFixed(1)}) : t('res.askPay');
+    P.text(pay, 199, 1066, 26, COL.coral, 'left', true, 495);
+    if (FEATURES.salary && !save.salary) hit('salary', 189, 1035, 520, 69);
+  }
+  const base = 1130 + Math.max(0, d.H - d.safeBottom - P.ty - 1334);
+  button(P, app, 'menu', {x: 24, y: base + 12, w: 120, h: 112}, t('calendar'), {fill: COL.panel, color: COL.ink, size: 28});
+  const retry = caught || !info.hasNext;
+  const offer = FEATURES.rewardedRevive && (caught ? !g.reviveUsed : info.coins > 0 && !info.coinsDoubled);
+  const actionWidth = offer ? 262 : 545;
+  button(P, app, retry ? 'retry' : 'next', {x: 160, y: base + 12, w: actionWidth, h: 112},
+    t(retry ? 'ending.retry' : 'res.next'), {fill: retry ? COL.coral : COL.teal, size: offer ? 35 : 50});
+  if (offer) {
+    button(P, app, caught ? 'revive' : 'doubleCoins', {x: 443, y: base + 12, w: actionWidth, h: 112},
+      caught ? t('caught.revive') : t('ending.double'), {fill: COL.amber, size: 31});
+  }
+  if (caught && !g.reviveUsed && !FEATURES.rewardedRevive) {
+    P.text(t('caught.revive') + ' · ' + t('caught.once'), 375, base + 170, 24, COL.sub, 'center', true, 620);
+    hit('revive', 60, base + 146, 630, 56);
+  } else if (!caught) {
+    const actions = info.hasNext ? [['retry', t('res.again')], ['copy', t('res.copy')]] : [['copy', t('res.copy')]];
+    const available = actions.filter(([id]) => id !== 'copy' || FEATURES.copy);
+    available.forEach(([id, label], i) => {
+      const x = available.length === 1 ? 375 : 233 + i * 284;
+      P.text(label, x, base + 170, 25, COL.sub, 'center', true, 246);
+      hit(id, x - 125, base + 146, 250, 56);
+    });
+  }
+  P.translate(0, 0);
+  return true;
+}
+
 export function drawCaught(P, app, g, d) {
+  if (illustratedEnding(P, app, d, g, null, null)) return;
   const tx = P.tx;
   P.translate(0, 0);
-  P.rect(0, 0, d.W, d.H, 'rgba(25,25,30,0.82)');
+  pageBg(P, d);
   P.translate(d.ox, blockTop(d));
   const [img, line, why] = {
     hr: ['e4', t('caught.hr'), t('caught.hr.why')],
     juan: ['e8', t('caught.juan'), t('caught.juan.why')],
   }[g.caught.by] || ['e1', t('caught.boss'), t('caught.boss.why')];
-  if (!P.image(M[img].src, 75, 0, 600, 600)) P.box(75, 0, 600, 600, 0, '#555');
-  P.box(50, 34, 650, 104, 28, COL.panel, COL.outline, 3);
-  P.text(line, 375, 86, lang === 'zh' && line.length > 10 ? 34 : 40, COL.ink, 'center', true, cap(600));
+  drawImgCover(P, M[img].src, { x: 9, y: 0, w: 732, h: 575 });
+  P.box(24, 490, 702, 104, 48, COL.coral, COL.outline, 4);
+  P.text(line, 375, 542, lang === 'zh' && line.length > 10 ? 34 : 40, COL.panel, 'center', true, cap(650));
   // 第一天：除了"拿回太早"，还是对错两格
   const c = g.caught, panels = (g.lv.day !== 1 || c.why === 'early') && causePanels(P, c), sub = panels && causeLine(c);
-  P.text(sub || why, 375, 633, 33, COL.panel, 'center', true, cap(690));
+  P.text(sub || why, 375, 633, 33, COL.ink, 'center', true, cap(690));
   if (panels) drawCause(P, app.caughtT - 1.1, panels);
   else if (g.lv.day === 1) drawRightWrong(P, app.caughtT - 1.1); else drawCaughtMap(P, g.caught);
   if (FEATURES.rewardedRevive) {
-    const again = { fill: COL.teal, size: 38 };
+    const again = { fill: COL.coral, size: 38 };
     if (g.reviveUsed) button(P, app, 'retry', { x: 60, y: 1086, w: 630, h: 116 }, t('caught.retry'), again);
     else {
       button(P, app, 'retry', { x: 60, y: 1086, w: 305, h: 116 }, t('caught.retry'), again);
@@ -924,9 +1043,9 @@ export function drawCaught(P, app, g, d) {
   }
   if (!g.reviveUsed) {
     button(P, app, 'revive', { x: 60, y: 1086, w: 630, h: 96 }, t('caught.revive'), { fill: COL.amber, size: 32 });
-    P.text(t('caught.once'), 375, 1198, 20, '#C9C4B8', 'center');
+    P.text(t('caught.once'), 375, 1198, 20, COL.sub, 'center');
   }
-  button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, t('caught.retry'), { fill: COL.panel, color: COL.ink, size: 30 });
+  button(P, app, 'retry', { x: 60, y: 1222, w: 300, h: 88 }, t('caught.retry'), { fill: COL.coral, color: COL.panel, size: 30 });
   button(P, app, 'menu', { x: 390, y: 1222, w: 300, h: 88 }, t('calendar'), { fill: COL.panel, color: COL.ink, size: 30 });
   P.translate(tx, 0);
 }
@@ -947,9 +1066,7 @@ export function drawCover(P, app, d, time) {
     P.text(t('title'), 375 + o[0], tY + o[1], 110, '#FFFFFF', 'center', true, cap(690)));
   P.text(t('title'), 375, tY, 110, COL.ink, 'center', true, cap(690));
   const by = d.H - d.safeBottom - 164;
-  P.box(175, by + 5, 400, 92, 20, COL.outline);
-  P.box(175, by, 400, 92, 20, COL.panel, COL.outline, 3);
-  P.text(t('cover.start'), 375, by + 46, lang === 'zh' ? 36 : 44, COL.ink, 'center', true, cap(360));
+  button(P, null, 'cover', {x: 175, y: by, w: 400, h: 92}, t('cover.start'), {fill: COL.coral, size: 42});
   P.setAlpha(1);
   P.translate(0, 0);
   app.buttons.push({ id: 'cover', rect: { x: 0, y: 0, w: d.W, h: d.H } });
@@ -1017,7 +1134,7 @@ export function drawSettings(P, app, save, d) {
 
 // ---------- 战绩榜 ----------
 export function drawRank(P, app, save, d) {
-  fullRect(P, d, COL.bg);
+  pageBg(P, d);
   P.translate(d.ox, blockTop(d));
   P.text(t('rank.title'), 375, 120, 64, COL.ink, 'center', true);
   P.text(t('rank.total', { n: bestTotal(save, LEVELS.slice(0, 6).map(lv => lv.day)) }), 375, 200, 30, COL.amber, 'center', true);
@@ -1198,12 +1315,13 @@ function drawCheer(P, c, view) {
 
 // ---------- 结算（E3 / E7） ----------
 export function drawResult(P, app, info, save, d, time) {
+  if (illustratedEnding(P, app, d, null, info, save)) return;
   pageBg(P, d);
   P.translate(d.ox, blockTop(d));
   const win = info.result === 'win';
-  P.text(win ? (info.allClear ? t('res.all', { n: LEVELS.length }) : t('res.win')) : t('res.lazy'), 375, 120, win ? (info.allClear ? 60 : 80) : 48, win ? COL.teal : COL.coral, 'center', true, cap(690));
-  if (!P.image(M[win ? 'e3' : 'e7'].src, 75, 180, 600, 300)) P.box(75, 180, 600, 300, 24, '#E9E4D8');
-  P.box(75, 180, 600, 300, 4, null, COL.line, 2);
+  drawImgCover(P, M[win ? 'e3' : 'e7'].src, { x: 9, y: 14, w: 732, h: 470 });
+  P.box(9, 422, 732, 186, 54, COL.panel);
+  P.text(win ? (info.allClear ? t('res.all', { n: LEVELS.length }) : t('res.win')) : t('res.lazy'), 375, 468, win ? (info.allClear ? 60 : 80) : 48, win ? COL.ink : COL.coral, 'center', true, cap(690));
   const st = info.stars;
   const age = time - (info.at || 0);
   [0, 1, 2].forEach(i => {
@@ -1215,7 +1333,7 @@ export function drawResult(P, app, info, save, d, time) {
 
   // 收益卡
   const card = { x: 60, y: 680, w: 630, h: 250 };
-  P.box(card.x, card.y, card.w, card.h, 26, '#FFFFFF', COL.ink, 3);
+  P.box(card.x, card.y, card.w, card.h, 36, COL.panel, COL.line, 3);
   P.text(t('res.rest', { day: info.levelName, n: info.minutes }), 375, card.y + (FEATURES.salary ? 80 : 88), FEATURES.salary ? 36 : 42, COL.ink, 'center', true, cap(560));
   if (!FEATURES.salary) { /* Poki 没有月薪 */ }
   else if (save.salary > 0) P.text(t('res.pay', { n: info.income.toFixed(1) }), 375, card.y + 140, 48, COL.coral, 'center', true);
@@ -1243,7 +1361,8 @@ export function drawPause(P, app, d) {
   fullRect(P, d, 'rgba(0,0,0,0.5)');
   const cy = d.H / 2;
   P.translate(d.ox, Math.round(cy - 650));
-  P.box(115, 430, 520, 440, 30, '#FFFFFF');
+  P.box(115, 437, 520, 440, 38, COL.outline);
+  P.box(115, 430, 520, 440, 38, COL.panel, COL.outline, 4);
   P.text(t('pause.title'), 375, 500, 48, COL.ink, 'center', true);
   button(P, app, 'resume', { x: 165, y: 560, w: 420, h: 100 }, t('pause.resume'), { fill: COL.teal, size: 38 });
   button(P, app, 'quit', { x: 165, y: 690, w: 420, h: 100 }, t('calendar'), { fill: COL.panel, color: COL.ink, size: 34, stroke: COL.line });

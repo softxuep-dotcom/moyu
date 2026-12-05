@@ -105,7 +105,7 @@ export function createApp(scene, P) {
     updateIncome();
     app.screen = 'result';
     track.result(win, stars);
-    track.see('result', [app.result.hasNext ? ['button', 'result-next'] : ['button', 'result-again']]);
+    track.see('result', [app.result.hasNext ? ['button', 'result-next'] : ['button', 'result-again'], ...(FEATURES.rewardedRevive && coins > 0 ? [['rewarded', 'doubleCoins']] : [])]);
     playSound(win ? 'win' : 'lazy');
   }
   function updateIncome() {
@@ -162,7 +162,7 @@ export function createApp(scene, P) {
   async function onButton(id) {
     if (adPending) return;
     if (id !== 'sound') playSound('tap');
-    if (id === 'revive') track.interact('rewarded', 'revive');
+    if (id === 'revive' || id === 'doubleCoins') track.interact('rewarded', id);
     else if (id === 'next') track.interact('button', 'result-next');
     else if (id === 'retry') track.interact('button', app.screen === 'result' ? 'result-again' : 'caught-retry');
     else if (id === 'tutorial') track.event('tutorial', 'replay', 'selected');
@@ -179,10 +179,23 @@ export function createApp(scene, P) {
       case 'menu': case 'quit': goMenu(); break;
       case 'pause': if (app.screen === 'play' && !app.overlay && app.game.state === 'play') pauseGame(); break;
       case 'resume': startCountdown(); break;
+      case 'doubleCoins': {
+        const result = app.result;
+        if (!FEATURES.rewardedRevive || app.screen !== 'result' || !result || result.coins <= 0 || result.coinsDoubled) break;
+        const completed = await withAd(() => rewardedBreak(mute));
+        if (!completed) { flash(t('ending.noReward')); break; }
+        if (app.result !== result || app.screen !== 'result' || result.coinsDoubled) break;
+        save.coins += result.coins;
+        result.coins *= 2;
+        result.coinsDoubled = true;
+        writeSave();
+        break;
+      }
       case 'revive': {
         const g = app.game;
         // Poki：看完激励视频才继续；没看完、没广告都不给
-        if (FEATURES.rewardedRevive && !(await withAd(() => rewardedBreak(mute)))) break;
+        if (!g || g.state !== 'caught' || g.reviveUsed) break;
+        if (FEATURES.rewardedRevive && !(await withAd(() => rewardedBreak(mute)))) { flash(t('ending.noReward')); break; }
         if (app.game === g && app.screen === 'play' && G.revive(g)) startCountdown(2);
         break;
       }
@@ -375,9 +388,13 @@ export function createApp(scene, P) {
       case 'menu': R.drawMenu(P, app, save, d); break;
       case 'intro': R.drawIntro(P, app, curLevel(), app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
       case 'play':
+        if (app.game.state === 'caught' && app.caughtT >= 1.1) {
+          R.drawCaught(P, app, app.game, d);
+          break;
+        }
         R.drawPlay(P, app, app.game, d, app.time);
         // 先定格一拍：看清是哪一刻、手机还在手上，再出结算
-        if (app.game.state === 'caught') { if (app.caughtT < 1.1) R.drawCaughtFreeze(P, app, app.game, d); else R.drawCaught(P, app, app.game, d); }
+        if (app.game.state === 'caught') R.drawCaughtFreeze(P, app, app.game, d);
         if (app.overlay === 'pause' || app.overlay === 'hidden') R.drawPause(P, app, d);
         if (app.overlay === 'countdown') R.drawCountdown(P, Math.ceil(app.countdown), d);
         break;

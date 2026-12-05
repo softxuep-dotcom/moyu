@@ -1,5 +1,11 @@
 // English (Poki). Written for an international audience, not translated line by line.
 export default {
+  'ending.double': 'Watch ad\nfor 2× coins', 'ending.noReward': 'Ad not completed. No reward granted.',
+  'ending.caught': 'Caught!',
+  'ending.win': 'Clocked out!',
+  'ending.score': 'Relaxation {n}',
+  'ending.retry': 'Try again',
+
   'lang.name': 'English',
   'title': 'Slack Off',
 
@@ -35,7 +41,7 @@ export default {
   'tut.3.wait': 'Phone away before he looks away: you’re safe!\nWait for him to turn back…',
   'tut.4.peek': 'There’s a reflection on your phone!\nPress “Look back”',
   'tut.4.switch': 'It’s HR, right behind you!\nPress “Back to work”',
-  'tut.4.wait': 'HR leaves a reflection, never a shadow.\nWait for her to go…',
+  'tut.4.wait': 'She’s still behind you. Keep working.',
   'tut.5.peek': 'Blackout! You can’t see shadows now.\nPress “Look ahead” to check the hallway',
   'tut.5.release': 'All clear. Carry on,\nbut keep checking until the lights are back',
 

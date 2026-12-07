@@ -36,7 +36,7 @@ export default {
   'lang.name': 'English',
   'title': 'Slack Off',
 
-  'act.video': 'Clips', 'act.video.hint': 'Tap the phone as fast as you can!', 'act.video.desc': 'Tap faster,\nscore faster',
+  'act.video': 'Clips', 'act.video.hint': 'Watching earns points. Tap for extra!', 'act.video.desc': 'Watch to score,\ntap for more',
   'act.game': 'Games', 'act.game.hint': 'Hold the phone: every {s} seconds scores {n}', 'act.game.desc': 'Hold {s} sec a round\nStop early, get 0',
   'video.1': 'Cat vs.\ncoffee mug', 'video.2': 'Steaming\nnoodles', 'video.3': 'Shiba in\nshades', 'video.4': 'Beach sunset', 'video.5': 'Dancing', 'video.6': 'Soap cutting',
 

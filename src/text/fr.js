@@ -36,7 +36,7 @@ export default {
   'lang.name': 'Français',
   'title': 'Slack Off',
 
-  'act.video': 'Vidéos', 'act.video.hint': 'Tape sur le téléphone le plus vite possible !', 'act.video.desc': 'Plus tu tapes,\nplus tu marques',
+  'act.video': 'Vidéos', 'act.video.hint': 'Regarder rapporte des points. Tape pour plus !', 'act.video.desc': 'Regarde pour marquer,\ntape pour plus',
   'act.game': 'Jeux', 'act.game.hint': 'Maintiens le téléphone : +{n} toutes les {s} secondes', 'act.game.desc': 'Manche de {s} s\nCoupée = 0 point',
   'video.1': 'Chat contre\ntasse', 'video.2': 'Nouilles\nfumantes', 'video.3': 'Shiba à\nlunettes', 'video.4': 'Coucher de soleil', 'video.5': 'Danse', 'video.6': 'Savon coupé',
 

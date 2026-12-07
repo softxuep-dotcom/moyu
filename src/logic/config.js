@@ -41,8 +41,8 @@ export const CONFIG = {
 // 两种休息方式（用户定的规则，改之前先看设计文档 3.4；看小说 2026-12-04 已移除）
 // 共同点：手机在手、眼睛看着手机时才涨分；抬头、工作、掏手机、收手机时都不涨
 export const ACTIVITIES = {
-  video: {   // 按一下（点或上滑）涨一次，没有上限；不按不涨
-    id: 'video', name: t('act.video'), input: 'tap', perTap: 0.22,
+  video: {   // 拿着手机看就自动涨 perSec/秒；再点一下（点或上滑）额外 +perTap，没有上限（2026-12-07 用户定，原来是每下 0.22、不按不涨）
+    id: 'video', name: t('act.video'), input: 'tap', perSec: 0.3, perTap: 0.05,
     showMax: 3,       // 画面每秒最多换几条（换太快刺眼），分数照样每下都算
     retract: 0.3,
     hint: t('act.video.hint'), desc: t('act.video.desc'),

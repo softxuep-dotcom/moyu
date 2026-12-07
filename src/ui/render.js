@@ -261,8 +261,8 @@ function drawScreenContent(P, g, r) {
       P.rect(r.x, r.y, r.w, r.h, v.color);
       P.lines(v.title, r.x + r.w / 2, r.y + r.h * 0.45, 30, COL.ink, 'center', true);
     }
-    const n = Game.tapsPerSecond(g);
-    freshPill(P, r, (g.newClipAt === g.contentIndex ? t('menu.new')+' · ' : '') + (n ? t('fresh.rate', { n: num(n * g.act.perTap, 1) }) : t('fresh.tap')), n > 0, null);
+    const n = Game.tapsPerSecond(g), rate = (g.act.perSec || 0) + n * g.act.perTap;   // 自动涨的 + 这一秒点出来的
+    freshPill(P, r, (g.newClipAt === g.contentIndex ? t('menu.new')+' · ' : '') + t('fresh.rate', { n: num(rate, rate < 1 ? 2 : 1) }), n > 0, null);
   }
   drawPops(P, g, r);
   drawReflection(P, g, r);
@@ -851,8 +851,10 @@ function drawDebug(P, g, view) {
     hr ? 'hr ' + hr.phase + ' n' + hr.node : '',
     j ? 'juan ' + j.state + ' t' + j.t.toFixed(1) : '',
     g.dark ? 'dark ' + g.dark.on + ' ' + Game.darkLeft(g).toFixed(1) : '',
+    // 点击速度：这一秒几下 · 全局平均（总点击 ÷ 拿着手机的秒数）
+    'taps ' + g.stats.inputs + '  now ' + g.taps.filter(x => g.t - x < 1).length + '/s  avg ' + (g.stats.inputs / Math.max(1, g.phoneT || 0)).toFixed(1) + '/s',
   ];
-  P.box(10, view.y + 10, 470, 180, 8, 'rgba(0,0,0,0.6)');
+  P.box(10, view.y + 10, 470, 208, 8, 'rgba(0,0,0,0.6)');
   rows.forEach((s, i) => P.text(s, 20, view.y + 30 + i * 28, 18, '#9FE1CB', 'left'));
 }
 

@@ -70,11 +70,11 @@ for (const [day, dir] of [[0, 'front'], [1, 'back'], [2, 'front'], [3, 'side'], 
   let g = quiet(); G.startPeek(g, 'front'); run(g, 0.1); G.endPeek(g, 'front'); run(g, 0.6); const a = g.peek; run(g, 0.4);
   check('轻点「看」留 0.9 秒', a === 'front' && !g.peek);
   g = quiet(); G.startPeek(g, 'front'); run(g, 0.5); G.endPeek(g, 'front'); check('按住再松手马上收起', !g.peek);
-  g = quiet(); G.startPeek(g, 'front'); run(g, 0.1); G.endPeek(g, 'front'); G.phoneInput(g, 'tap'); check('轻点后点手机：收起并算一下', !g.peek && Math.abs(g.moyu - 0.22) < 1e-9, g.moyu);
+  g = quiet(); G.startPeek(g, 'front'); run(g, 0.1); G.endPeek(g, 'front'); const m0 = g.moyu; G.phoneInput(g, 'tap'); check('轻点后点手机：收起并算一下', !g.peek && Math.abs(g.moyu - m0 - g.act.perTap) < 1e-9, g.moyu);
   g = quiet(); G.startPeek(g, 'front'); run(g, 0.1); G.endPeek(g, 'front'); G.toggleHands(g); check('轻点后切回工作：收起', !g.peek && g.hands === 'toKeyboard');
   g = quiet(); G.startPeek(g, 'front'); G.phoneInput(g, 'tap'); check('手指按着「看」时点手机不算', g.peek === 'front' && g.moyu === 0);
-  g = G.create(0, { seed: 2, tutorial: true }); run(g, 5); const t0 = g.t; G.phoneInput(g, 'tap'); run(g, 1);
-  check('第一天：动手之前时间不走，第一下就算分', t0 === 0 && Math.abs(g.moyu - 0.22) < 1e-9 && g.t > 0.9);
+  g = G.create(0, { seed: 2, tutorial: true }); run(g, 5); const t0 = g.t, before = g.moyu; G.phoneInput(g, 'tap'); const first = g.moyu; run(g, 1);
+  check('第一天：动手之前时间不走、不涨，第一下就算分', t0 === 0 && before === 0 && Math.abs(first - g.act.perTap) < 1e-9 && g.t > 0.9 && g.moyu > first, g.moyu.toFixed(2));
 }
 // 同事：最后一刻拿着手机就输，在工作就没事；看完至少隔 interval[0] 秒；没有影子和声音
 {
@@ -135,10 +135,13 @@ for (const [li, dur, tut] of [[4, 45, true], [4, 45, false], [5, 45, false], [9,
     check('打小游戏：第 4 秒' + name + '，到账的 4.5 不丢、剩下的白打、回来要重新按', near(a, 4.5) && near(g.moyu, 4.5) && g.round === 0 && !g.holding, g.moyu.toFixed(2));
   }
   { const g = quiet('game'); wait(g, 118); G.phoneInput(g, 'holdStart'); while (g.state === 'play') G.update(g, DT); check('打小游戏：下班时没打完的不算', g.moyu === 0, String(g.moyu)); }
-  // 刷视频：每下 0.22，没有上限，不按不涨
-  { const g = quiet('video'); wait(g, 5); check('刷视频：不按不涨', g.moyu === 0); for (let i = 0; i < 100; i++) { G.phoneInput(g, 'tap'); G.update(g, DT); } check('刷视频：按 100 下 = 22，连点没有上限', near(g.moyu, 22), g.moyu.toFixed(2)); const a = g.moyu; wait(g, 10); check('刷视频：停手就停', g.moyu === a); }
+  // 刷视频（2026-12-07 改）：拿着手机看就涨 0.3/秒，每点一下再 +0.05，没有上限
+  { const g = quiet('video'), A = g.act; wait(g, 5); check('刷视频：不按也涨，5 秒 = 1.5', near(g.moyu, 5 * A.perSec), g.moyu.toFixed(2));
+    const a = g.moyu; for (let i = 0; i < 100; i++) { G.phoneInput(g, 'tap'); G.update(g, DT); } check('刷视频：再按 100 下 = 自动的 + 5，连点没有上限', near(g.moyu - a, 100 * A.perTap + 100 * DT * A.perSec), (g.moyu - a).toFixed(2));
+    G.startPeek(g, 'front'); const b = g.moyu; wait(g, 2); check('刷视频：抬头看的时候不涨', g.moyu === b); G.endPeek(g, 'front');
+    G.toggleHands(g); wait(g, 1); const c = g.moyu; wait(g, 5); check('刷视频：工作时不涨', g.moyu === c); }
   { const g = quiet('video'); G.startPeek(g, 'front'); G.phoneInput(g, 'tap'); const a = g.moyu; G.endPeek(g); G.toggleHands(g); G.phoneInput(g, 'tap'); wait(g, 1); G.phoneInput(g, 'tap'); G.toggleHands(g); G.phoneInput(g, 'tap'); check('刷视频：抬头、收手机、工作、掏手机时按都不算', a === 0 && g.moyu === 0, String(g.moyu)); }
-  { const g = quiet('video'); const c0 = g.contentIndex; for (let i = 0; i < 60; i++) { G.phoneInput(g, 'tap'); G.update(g, DT); } const c = g.contentIndex - c0; check('刷视频：狂按 1 秒画面最多换 3 次左右，分数全算', c <= 4 && c >= 2 && near(g.moyu, 13.2), c + ' 次 ' + g.moyu.toFixed(1)); }
+  { const g = quiet('video'); const c0 = g.contentIndex; for (let i = 0; i < 60; i++) { G.phoneInput(g, 'tap'); G.update(g, DT); } const c = g.contentIndex - c0; check('刷视频：狂按 1 秒画面最多换 3 次左右，分数全算', c <= 4 && c >= 2 && near(g.moyu, 60 * g.act.perTap + g.act.perSec), c + ' 次 ' + g.moyu.toFixed(2)); }
   { const g = quiet('video'); g.frozen = true; for (let i = 0; i < 50; i++) G.phoneInput(g, 'tap'); check('刷视频：教学暂停时按不算', g.moyu === 0); }
 }
 // HR 不在桌上投影，只有反光

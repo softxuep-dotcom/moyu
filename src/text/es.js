@@ -36,7 +36,7 @@ export default {
   'lang.name': 'Español',
   'title': 'Slack Off',
 
-  'act.video': 'Videos', 'act.video.hint': '¡Toca el teléfono lo más rápido que puedas!', 'act.video.desc': 'Más toques,\nmás puntos',
+  'act.video': 'Videos', 'act.video.hint': 'Mirar da puntos. ¡Toca para más!', 'act.video.desc': 'Mira para sumar,\ntoca para más',
   'act.game': 'Juegos', 'act.game.hint': 'Mantén el teléfono: +{n} cada {s} segundos', 'act.game.desc': 'Rondas de {s} s\nSi paras, 0 puntos',
   'video.1': 'Gato contra\ntaza', 'video.2': 'Fideos\nhumeantes', 'video.3': 'Shiba con\ngafas', 'video.4': 'Atardecer', 'video.5': 'Baile', 'video.6': 'Jabón cortado',
 

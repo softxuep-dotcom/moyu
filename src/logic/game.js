@@ -520,6 +520,8 @@ function update(g, dt) {
   g.t += L2_CLOCK[s2] && (g.hands !== 'phone' || g.peek) ? 0 : dt;
   if (s2 === 'carry' && g.holding && !g.peek) g.tut.held += dt;
   if (g.hands === 'phone' && !g.peek) {
+    g.phoneT = (g.phoneT || 0) + dt;   // 拿着手机的总秒数（调试面板算平均点击速度用）
+    if (g.act.perSec) g.moyu += g.act.perSec * dt;   // 刷视频：拿着手机看就自动涨，点屏幕再额外加
     if (g.act.input === 'hold' && g.holding) {
       g.round += dt;
       if (g.round >= g.act.roundTime - 1e-6) {   // 打满一局：立刻到账，接着打下一局
@@ -529,7 +531,7 @@ function update(g, dt) {
       }
     }
     // 休息了多少分钟（结算、分享用）：只算真在刷、真在打的时间，拿着手机发呆不算
-    const busy = g.act.input === 'hold' ? g.holding : g.taps.length && g.t - g.taps[g.taps.length - 1] < 1.5;
+    const busy = g.act.input === 'hold' ? g.holding : true;   // 刷视频现在拿着就涨，拿着就算
     if (busy) g.moyuSeconds += dt;
   }
   for (const w of g.walkers) {

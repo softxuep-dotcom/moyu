@@ -34,7 +34,7 @@ export default {
   'ending.score': '放松值 {n}', 'ending.retry': '再试一次',
   'title': '熬到六点',
 
-  'act.video': '刷短视频', 'act.video.hint': '快点手机屏幕，点一下涨一次', 'act.video.desc': '点得越快，涨得越快',
+  'act.video': '刷短视频', 'act.video.hint': '拿着手机就涨，点屏幕涨得更快', 'act.video.desc': '拿着就涨，\n点屏幕更快',
   'act.game': '打小游戏', 'act.game.hint': '按住手机屏幕，每满 {s} 秒 +{n}', 'act.game.desc': '{s} 秒一局，打完才算',
   'video.1': '橘猫把杯子\n推下桌', 'video.2': '一碗冒热气\n的面', 'video.3': '戴墨镜的\n柴犬', 'video.4': '海边日落', 'video.5': '跳舞的小人', 'video.6': '切彩色肥皂',
 

@@ -1257,7 +1257,10 @@ export function drawCover(P, app, d, time) {
 export function drawMenu(P, app, save, d) {
   pageBg(P, d);
   P.translate(d.ox, blockTop(d));
+  // 暗门：左上角连点 12 下解锁全部（看不见，先放进去，别的按钮盖在上面）
+  app.buttons.push({ id: 'secret', btn: true, rect: { x: 0, y: 0, w: P.tx + 190, h: P.ty + 200 } });
   pageTitle(P, t('title'), 150, 104, 660);
+  if (save.unlocked < LEVELS.length) button(P, app, 'unlockAsk', { x: 452, y: 14, w: 260, h: 64 }, t('unlockAll.btn'), { fill: BTN.gold, size: 28 });
   // 休息币
   const cw = Math.max(170, P.measure(String(save.coins), 38, true) + 110);
   card(P, { x: 375 - cw / 2, y: 218, w: cw, h: 70 }, { radius: 35 });
@@ -1287,6 +1290,7 @@ export function drawMenu(P, app, save, d) {
     P.text(dd.name, r.x + r.w / 2, y + 44, lang === 'zh' && dd.name.length <= 3 ? 44 : 34, '#FFFFFF', 'center', true, r.w - 24);
     const art = [1, 13, 19, 25, 31].includes(dd.idx + 1) ? catalog.find(it => it.day === dd.idx + 1).id : dd.idx + 1 === 7 ? 'cake' : dd.idx + 1 === 10 ? 'cat' : null;
     if (!open) {
+      app.buttons.push({ id: 'unlockAsk', rect: { x: r.x + P.tx, y: r.y + P.ty, w: r.w, h: r.h } });   // 点没解锁的天：问要不要解锁全部
       P.text(t('menu.locked'), r.x + r.w / 2, y + 140, 28, COL.faint, 'center', true, r.w - 24);
       if (art) { P.setAlpha(0.45); itemArt(P, art, r.x + r.w / 2 - 26, y + 172, 52); P.setAlpha(1); }
       return;
@@ -1313,7 +1317,32 @@ export function drawMenu(P, app, save, d) {
   button(P, app, 'settings', { x: 38, y, w: 150, h: 116 }, t('menu.settings'), { fill: BTN.light, size: 32, radius: 36 });
   button(P, app, 'shop', { x: 212, y, w: 500, h: 116 }, t('shop.title'), { fill: BTN.green, size: 48 });
   if (catalog.some(i => newlyAffordable(save, i))) P.circle(700, y + 8, 14, COL.coral, '#FFFFFF', 3);
-  P.lines(upcoming(save.unlocked) || t('menu.help'), 375, 1290, 28, COL.sub, 'center', true, 0, 680);
+  const soon = upcoming(save.unlocked);   // 后面还有新东西就预告；全解锁了不再放说明（三行字会压到按钮）
+  if (soon) P.text(soon, 375, 1290, 28, COL.sub, 'center', true, 680);
+  P.translate(0, 0);
+}
+
+// 解锁全部关卡（日历页弹窗）
+export function drawUnlockAll(P, app, save, d) {
+  fullRect(P, d, 'rgba(40,24,18,0.55)');
+  app.buttons.push({ id: 'unlockClose', btn: true, rect: { x: 0, y: 0, w: d.W, h: d.H } });   // 点外面关掉
+  const h = 690, top = Math.round(d.H / 2 - h / 2), price = C.UNLOCK_ALL_PRICE, can = save.coins >= price;
+  P.translate(d.ox, top);
+  card(P, { x: 85, y: 0, w: 580, h }, { fill: CREAM, stroke: COL.outline, edge: COL.outline, lw: 4, radius: 44, depth: 9 });
+  app.buttons.push({ id: 'unlockNoop', btn: true, rect: { x: 85 + P.tx, y: P.ty, w: 580, h } });   // 点卡片本身不关
+  pageTitle(P, t('unlockAll.btn'), 84, 56, 500);
+  // 一沓日历 + 天数
+  endingIcon(P, 'cal', 375 - 78, 140, 156, 156);
+  P.box(430, 238, 96, 64, 32, BTN.red, COL.outline, 3);
+  P.text(String(LEVELS.length), 478, 270, 38, '#FFFFFF', 'center', true);
+  P.lines(t('unlockAll.desc', { n: LEVELS.length }), 375, 362, 32, COL.ink, 'center', true, 46, 500);
+  button(P, app, 'unlockBuy', { x: 135, y: 436, w: 480, h: 112 }, '● ' + price, { fill: can ? BTN.green : BTN.grey, size: 48 });
+  if (can) {   // "你有 ●N"
+    const have = t('unlockAll.have'), hw = P.measure(have, 26, true), cw = 26 * 1.4 + P.measure(String(save.coins), 26, true), x0 = 375 - (hw + 10 + cw) / 2;
+    P.text(have, x0, 586, 26, COL.sub, 'left', true); coinText(P, save.coins, x0 + hw + 10, 586, 26, COL.sub, 'left');
+  }
+  else P.text(t('unlockAll.short', { n: price - save.coins }), 375, 586, 26, COL.coral, 'center', true, 480);
+  button(P, app, 'unlockClose', { x: 210, y: 612, w: 330, h: 60 }, t('unlockAll.later'), { fill: BTN.light, size: 28 });
   P.translate(0, 0);
 }
 

@@ -91,6 +91,7 @@ export default {
   'caught.revive': 'Voir une pub\npour continuer', 'caught.once': 'Une fois par jour', 'caught.retry': 'Réessayer',
 
   'cover.start': 'Jouer', 'menu.coins': 'Pièces {n}', 'menu.week': 'Jours {a}–{b}', 'menu.locked': 'Verrouillé', 'menu.new': 'Nouveau',
+  'unlockAll.btn': 'Débloquer tous les jours', 'unlockAll.desc': 'Les {n} jours jouables tout de suite,\nsans les finir un par un', 'unlockAll.have': 'Tu as', 'unlockAll.short': 'Pas assez de pièces : encore {n}', 'unlockAll.later': 'Plus tard', 'unlockAll.done': 'Débloqué ! Les {n} jours sont ouverts', 'unlockAll.already': 'Tout est déjà débloqué',
   'menu.prev': '‹ Préc.', 'menu.next': 'Suiv. ›', 'menu.rank': 'Records', 'menu.settings': 'Réglages',
   'menu.help': 'Utilise ton téléphone pour marquer des points.\nLève les yeux pour voir qui arrive : le score s’arrête.\nRange-le avant qu’on arrive à ton bureau !',
   'settings.title': 'Réglages', 'settings.salary': 'Salaire', 'settings.sound': 'Son : {v}', 'settings.on': 'oui', 'settings.off': 'non', 'settings.reset': 'Effacer la progression',

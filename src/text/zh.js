@@ -95,6 +95,7 @@ export default {
 
   // 页面
   'cover.start': '点击开始上班', 'menu.coins': '休息币 {n}', 'menu.week': '第 {n} 周', 'menu.locked': '未解锁', 'menu.new': '新',
+  'unlockAll.btn': '解锁全部关卡', 'unlockAll.desc': '全部 {n} 天马上都能玩\n不用一天一天过', 'unlockAll.have': '你有', 'unlockAll.short': '休息币不够，还差 {n}', 'unlockAll.later': '先不了', 'unlockAll.done': '解锁成功！全部 {n} 天都能玩了', 'unlockAll.already': '已经全部解锁了',
   'menu.prev': '‹ 上一周', 'menu.next': '下一周 ›', 'menu.rank': '战绩榜', 'menu.settings': '设置',
   'menu.help': '低头休息时看不见周围，抬头看周围时不算休息。\n有人走到桌前时手里拿着手机，就会被叫走。\n\n切到别的应用时，游戏会自动暂停',
   'settings.title': '设置', 'settings.salary': '修改月薪', 'settings.sound': '音效：{v}', 'settings.on': '开', 'settings.off': '关', 'settings.reset': '清空存档',

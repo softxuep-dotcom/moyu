@@ -136,6 +136,19 @@ export function createApp(scene, P) {
   }
   function startCountdown(n) { app.overlay = 'countdown'; app.countdown = n || C.RESUME_COUNTDOWN; if (app.game) processEvents(app.game); playSound('count'); }
   function flash(text) { app.flash = { text, t: 2 }; }
+  // 解锁全部关卡（买了，或者日历页左上角连点 12 下）
+  function unlockAll() {
+    const was = save.unlocked;
+    save.unlocked = LEVELS.length; writeSave();
+    app.overlay = null;
+    flash(t(was >= LEVELS.length ? 'unlockAll.already' : 'unlockAll.done', { n: LEVELS.length }));
+  }
+  function secretTap() {
+    const now = performance.now();
+    app.secret = now - (app.secretAt || 0) < 1500 ? (app.secret || 0) + 1 : 1;
+    app.secretAt = now;
+    if (app.secret >= C.SECRET_TAPS) { app.secret = 0; track.event('unlock-all', 'secret', 'day-' + save.unlocked); unlockAll(); }
+  }
 
   // ---------- 分享 / 月薪 ----------
   function shareText() {
@@ -179,6 +192,7 @@ export function createApp(scene, P) {
   }
   async function onButton(id) {
     if (adPending) return;
+    if (id === 'secret') { secretTap(); return; }   // 暗门：不出声、不埋点
     if (id !== 'sound') playSound('tap');
     if (id === 'revive' || id === 'doubleCoins') track.interact('rewarded', id);
     else if (id === 'next') track.interact('button', 'result-next');
@@ -188,6 +202,16 @@ export function createApp(scene, P) {
     if (id === 'start' || id === 'tutorial' || id === 'retry' || id === 'resume' || id === 'next' || id.indexOf('day:') === 0) await withAd(() => commercialBreak(mute));
     if (id.indexOf('day:') === 0) { playDay(+id.slice(4)); return; }
     if (id.indexOf('page:') === 0) { app.page += +id.slice(5); return; }
+    if (id === 'unlockAsk') { app.overlay = 'unlockAll'; track.event('unlock-all', 'open', 'day-' + save.unlocked); return; }
+    if (id === 'unlockClose') { app.overlay = null; return; }
+    if (id === 'unlockNoop') return;
+    if (id === 'unlockBuy') {
+      const price = C.UNLOCK_ALL_PRICE;
+      if (save.coins < price) { flash(t('unlockAll.short', { n: price - save.coins })); return; }
+      save.coins -= price; save.owned.unlockAll = true;
+      track.event('unlock-all', 'buy', 'day-' + save.unlocked);
+      unlockAll(); return;
+    }
     if (id.indexOf('rank:') === 0) { app.rankDay = +id.slice(5); return; }
     if (id.indexOf('act:') === 0) { app.activity = save.activity = id.slice(4); writeSave(); return; }
     if (id === 'shop') {
@@ -440,7 +464,7 @@ export function createApp(scene, P) {
       case 'cover': R.drawCover(P, app, d, app.time); break;
       case 'settings': R.drawSettings(P, app, save, d); break;
       case 'rank': R.drawRank(P, app, save, d); break;
-      case 'menu': R.drawMenu(P, app, save, d); break;
+      case 'menu': R.drawMenu(P, app, save, d); if (app.overlay === 'unlockAll') R.drawUnlockAll(P, app, save, d); break;
       case 'intro': R.drawIntro(P, app, curLevel(), app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
       case 'play':
         R.drawPlay(P, app, app.game, d, app.time);
@@ -466,17 +490,27 @@ export function createApp(scene, P) {
   }
 
   // ---------- 调试入口 ----------
-  // #day=2 直接进周二开场；#play=3 直接开玩周三；#debug 显示内部状态；#seed=123 固定随机
-  if (DEBUG) {
-    const params = new URLSearchParams((location.hash || '').slice(1));
+  // 网页测试用（Poki 正式包没有）。可以连着写，比如 ?unlock&debug（# 开头也行）
+  // #unlock 解锁全部天、#unlock=12 解锁到第 12 天（写进存档，进日历随便点）；#play=3 或 #day=3 直接开玩第 3 天；
+  // #debug 显示内部状态和点击速度；#seed=123 固定随机
+  if (DEBUG && typeof location !== 'undefined') {
+    // ?unlock&debug 和 #unlock&debug 都认（问号是常见写法，井号改了不用重新加载页面）
+    const params = new URLSearchParams([(location.search || '').slice(1), (location.hash || '').slice(1)].filter(Boolean).join('&'));
     if (params.has('debug')) app.debug = true;
     if (params.has('seed')) app.seed = +params.get('seed');
+    if (params.has('unlock')) {
+      const n = Math.max(1, Math.min(LEVELS.length, +params.get('unlock') || LEVELS.length));
+      save.unlocked = Math.max(save.unlocked, n);
+      writeSave();
+      goMenu();
+      app.page = 0;   // 从第一周开始翻
+    }
     const jump = params.get('play') || params.get('day');
     if (jump) {
       const i = Math.max(1, Math.min(LEVELS.length, +jump || 1)) - 1;
       save.unlocked = Math.max(save.unlocked, i + 1);
-      goIntro(i);
-      if (params.has('play')) startPlay();
+      writeSave();
+      playDay(i);
     }
   }
 

@@ -91,6 +91,7 @@ export default {
   'caught.revive': 'Ver anuncio\npara seguir', 'caught.once': 'Una vez al día', 'caught.retry': 'Reintentar',
 
   'cover.start': 'Jugar', 'menu.coins': 'Monedas {n}', 'menu.week': 'Días {a}–{b}', 'menu.locked': 'Bloqueado', 'menu.new': 'Nuevo',
+  'unlockAll.btn': 'Desbloquear todos los días', 'unlockAll.desc': 'Los {n} días disponibles ya,\nsin superarlos uno a uno', 'unlockAll.have': 'Tienes', 'unlockAll.short': 'Faltan {n} monedas', 'unlockAll.later': 'Ahora no', 'unlockAll.done': '¡Desbloqueado! Los {n} días están abiertos', 'unlockAll.already': 'Ya está todo desbloqueado',
   'menu.prev': '‹ Ant.', 'menu.next': 'Sig. ›', 'menu.rank': 'Récords', 'menu.settings': 'Ajustes',
   'menu.help': 'Usa el teléfono para sumar puntos.\nLevanta la vista para ver quién viene: no sumas.\n¡Guárdalo antes de que lleguen a tu puesto!',
   'settings.title': 'Ajustes', 'settings.salary': 'Sueldo', 'settings.sound': 'Sonido: {v}', 'settings.on': 'sí', 'settings.off': 'no', 'settings.reset': 'Borrar progreso',

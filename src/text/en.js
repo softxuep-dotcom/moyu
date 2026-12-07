@@ -91,6 +91,7 @@ export default {
   'caught.revive': 'Watch ad\nto continue', 'caught.once': 'Once per day', 'caught.retry': 'Try again',
 
   'cover.start': 'Play', 'menu.coins': 'Coins {n}', 'menu.week': 'Days {a}–{b}', 'menu.locked': 'Locked', 'menu.new': 'New',
+  'unlockAll.btn': 'Unlock all days', 'unlockAll.desc': 'All {n} days playable now —\nno need to clear them one by one', 'unlockAll.have': 'You have', 'unlockAll.short': 'Not enough coins: {n} more', 'unlockAll.later': 'Not now', 'unlockAll.done': 'Unlocked! All {n} days are open', 'unlockAll.already': 'Everything is already unlocked',
   'menu.prev': '‹ Prev', 'menu.next': 'Next ›', 'menu.rank': 'Records', 'menu.settings': 'Settings',
   'menu.help': 'Use your phone to score. Look up to see who’s coming.\nScoring pauses while you look.\nPut the phone away before anyone reaches you!',
   'settings.title': 'Settings', 'settings.salary': 'Monthly pay', 'settings.sound': 'Sound: {v}', 'settings.on': 'On', 'settings.off': 'Off', 'settings.reset': 'Reset progress',

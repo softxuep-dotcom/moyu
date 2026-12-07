@@ -27,6 +27,8 @@ export const CONFIG = {
   CLOSE_CALL_WINDOW: 1.0, // 收好手机后不到这么多秒老板就到了，算"险些被抓"
   COIN_CLEAR: 20,
   COIN_3STAR: 10,
+  UNLOCK_ALL_PRICE: 300,  // 日历页"解锁全部关卡"的价格。每过一天约挣 23 个休息币，300 ≈ 攒 13 天（用户要求"有点贵"）
+  SECRET_TAPS: 12,        // 日历页左上角连点几下直接解锁全部（测试、审核用），两下之间不能超过 1.5 秒
   NEAR_SHADOW: 0.3,       // 每有一个人在走廊近处，阴影加这么多
   DESK_SHADOW: 0.55,      // 有人站在桌前，阴影加这么多
   MAX_SHADOW: 0.75,

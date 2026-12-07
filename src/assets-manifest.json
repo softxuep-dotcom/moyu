@@ -130,6 +130,11 @@
   "w": 1200,
   "h": 600
  },
+ "e3_full": {
+  "src": "assets/e3_full.jpg",
+  "w": 1200,
+  "h": 800
+ },
  "sprites": {
   "boss": [
    {

@@ -123,7 +123,8 @@ export class Painter {
     return w > maxW ? Math.max(8, Math.floor(px * maxW / w)) : px;
   }
   // (x, y) 是文字基线中线；align: left | center | right。给了 maxW 就自动缩小。返回文字宽度
-  text(str, x, y, px, color, align, bold, maxW) {
+  // stroke / sw：描边颜色和粗细（大标题用同色描边加粗）
+  text(str, x, y, px, color, align, bold, maxW, stroke, sw) {
     str = String(str);
     if (maxW) px = this.fit(str, px, maxW, bold);
     this.cur = null;
@@ -135,9 +136,11 @@ export class Painter {
     }
     this.ti++;
     const p = parseColor(color);
-    const key = px + '|' + (bold ? 1 : 0) + '|' + p.hex;
+    const sp = stroke ? parseColor(stroke) : null;
+    const key = px + '|' + (bold ? 1 : 0) + '|' + p.hex + (sp ? '|' + sp.hex + sw : '');
     if (t._key !== key) {
-      t.setStyle({ fontFamily: FONT, fontSize: px + 'px', fontStyle: bold ? 'bold' : 'normal', color: p.hex });
+      t.setStyle({ fontFamily: FONT, fontSize: px + 'px', fontStyle: bold ? 'bold' : 'normal', color: p.hex,
+        stroke: sp ? sp.hex : '#000000', strokeThickness: sp ? sw || 4 : 0 });
       t._key = key;
     }
     if (t.text !== str) t.setText(str);

@@ -1,3 +1,4 @@
+import { teaDays } from './decor.js';
 // 熬到六点 —— 数值配置（对应设计文档第 3–5 节）
 // 改数值只改这里，不要写死在逻辑里。
 
@@ -20,6 +21,9 @@ export const CONFIG = {
   INSPECT_TIME: 3,        // 老板在桌前检查多久
   RETURN_STEP_MULT: 0.7,  // 返回时每步用时倍率
   STEP_JITTER: 0.4,       // 每步用时随机 ±
+  SHUFFLE_FROM: 3,        // 从第几天起，不上课的局开场随机（谁先出门、几点停电）
+  SHUFFLE_MIN: 4,         // 随机后最早第几秒出门
+  DARK_AT: [12, 40],      // 随机后停电从第几秒开始（还要留够停电时长）
   CLOSE_CALL_WINDOW: 1.0, // 收好手机后不到这么多秒老板就到了，算"险些被抓"
   COIN_CLEAR: 20,
   COIN_3STAR: 10,
@@ -27,6 +31,7 @@ export const CONFIG = {
   DESK_SHADOW: 0.55,      // 有人站在桌前，阴影加这么多
   MAX_SHADOW: 0.75,
   RESUME_COUNTDOWN: 3,
+  OPENING: 2,             // 开局在画面上方亮出今天的主角，几秒后消失（不停表）
   REFLECT_NEAR: 0.6,      // HR 走到身后近处时，手机屏幕上反光人影的浓度（1.1 加深并加白边，原来 0.38 / 0.55、没有白边，几乎认不出）
   REFLECT_DESK: 0.85,     // HR 站在身后检查时的反光浓度
   DARK_FLICKER: 0.6,      // 刚停电时闪几下的时间
@@ -166,7 +171,7 @@ function makeDay(round, mods, day) {
     dark: { at: 20, dur: DARK_DUR[grade.dark] },
     newRoute: null, lesson: null,
     intro: t('intro.n', { n: DARK_DUR[grade.dark] }),
-    stars: dayStars(grade),
+    stars: dayStars(grade).map(n => n + (day > 7 && teaDays.includes(day) ? 2 : 0)),
   });
 }
 // 过关线跟着难度降：按每秒 2 / 2.5 / 3 下的模拟拟合，降幅故意只取约 2/3，让过关率逐步下降；改难度后要重新看 npm run sim

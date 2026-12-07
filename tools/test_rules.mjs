@@ -79,18 +79,18 @@ for (const [day, dir] of [[0, 'front'], [1, 'back'], [2, 'front'], [3, 'side'], 
 // 同事：最后一刻拿着手机就输，在工作就没事；看完至少隔 interval[0] 秒；没有影子和声音
 {
   const quiet = g => { g.boss.wait = 9999; g.cleaner.wait = 9999; g.hr.wait = 9999; return g; };
-  let g = quiet(G.create(3, { seed: 1 })); const cfg = g.juan.cfg; const marks = {};
+  let g = quiet(G.create(3, { seed: 1 })); const cfg = g.juan.cfg, first = g.juan.t; const marks = {};
   while (g.state === 'play') { G.update(g, DT); if (!marks[g.juan.state]) marks[g.juan.state] = g.t; if (G.shadowLevel(g) || g.events.some(e => e.type === 'arrive')) marks.leak = true; }
-  check('同事：看完还在休息就输', g.caught && g.caught.by === 'juan' && Math.abs(g.t - (cfg.firstDelay + cfg.squint + cfg.stare)) < 0.1 && !marks.leak, 't=' + g.t.toFixed(2));
+  check('同事：看完还在休息就输', g.caught && g.caught.by === 'juan' && Math.abs(g.t - (first + cfg.squint + cfg.stare)) < 0.1 && !marks.leak, 't=' + g.t.toFixed(2));
   G.revive(g);
   check('同事：继续一次后转回去', g.state === 'play' && g.juan.state === 'seat' && g.juan.t >= cfg.interval[0]);
   g = quiet(G.create(3, { seed: 1 })); while (g.juan.state !== 'stare') G.update(g, DT);
   G.toggleHands(g); while (g.juan.state === 'stare') G.update(g, DT);
   check('同事：看完时在工作就没事', g.state === 'play' && g.juan.t >= cfg.interval[0], 't=' + g.juan.t.toFixed(1));
 }
-// 停电：第 20 秒开始、停够时长、一天一次；期间没有影子
-for (const [li, dur] of [[4, 45], [5, 45], [9, 75]]) {
-  const g = G.create(li, { seed: 3 }); g.hr.wait = 9999; g.juan.t = 9999; g.cleaner.wait = 9999; g.hands = 'keyboard';
+// 停电：按这一局定的时间开始（上课那局第 20 秒，其余 12–40 秒随机）、停够时长、一天一次；期间没有影子
+for (const [li, dur, tut] of [[4, 45, true], [4, 45, false], [5, 45, false], [9, 75, false]]) {
+  const g = G.create(li, { seed: 3, tutorial: tut }); const at = g.dark.at; g.tut = null; g.hr.wait = 9999; g.juan.t = 9999; g.cleaner.wait = 9999; g.hands = 'keyboard';
   let on = [], off = [], leak = 0, lit = 0;
   while (g.state === 'play') {
     const was = G.isDark(g); g.events.length = 0; G.update(g, DT); g.hands = 'keyboard';
@@ -98,7 +98,7 @@ for (const [li, dur] of [[4, 45], [5, 45], [9, 75]]) {
     if (G.isDark(g) && G.shadowLevel(g) > 0) leak++;
     if (!G.isDark(g) && G.shadowLevel(g) > 0) lit++;
   }
-  check('停电：' + LEVELS[li].name + ' 第 20 秒起停 ' + dur + ' 秒', on.length === 1 && off.length === 1 && Math.abs(on[0] - 20) < 0.1 && Math.abs(off[0] - on[0] - dur) < 0.1 && !leak && lit > 0, on.map(x => x.toFixed(1)) + ' → ' + off.map(x => x.toFixed(1)));
+  check('停电：' + LEVELS[li].name + (tut ? '（上课）第 20 秒' : '（随机）第 ' + at.toFixed(1) + ' 秒') + '起停 ' + dur + ' 秒', on.length === 1 && off.length === 1 && Math.abs(on[0] - at) < 0.1 && (tut ? at === 20 : at >= C.DARK_AT[0] && at <= C.DARK_AT[1]) && Math.abs(off[0] - on[0] - dur) < 0.1 && !leak && lit > 0, on.map(x => x.toFixed(1)) + ' → ' + off.map(x => x.toFixed(1)));
 }
 // 第 7 天以后：顺序、所有事件都在、越来越难、过关线合理
 {
@@ -204,7 +204,7 @@ for (const li of [1, 3, 5]) {
   check('看到了没切：saw', c.why === 'saw', c.why);
   c = boss(1, g => { if (g.boss.node >= 2 && g.boss.node <= 3 && g.boss.phase === 'out') G.startPeek(g, 'back'); });
   check('一直在看身后：no-cue / elsewhere', c.why === 'no-cue' && c.cue === 'elsewhere', c.why + '/' + c.cue);
-  const d = G.create(4, { seed: 2, tutorial: false }); d.hr.wait = 999; d.cleaner.wait = 999; d.juan.t = 999; d.boss.wait = 999;
+  const d = G.create(4, { seed: 2, tutorial: false }); d.boss.cfg = Object.assign({}, d.boss.cfg, { fake: 0 }); d.hr.wait = 999; d.cleaner.wait = 999; d.juan.t = 999; d.boss.wait = 999;
   while (d.state === 'play' && !G.isDark(d)) G.update(d, DT);
   d.boss.wait = 0.01; while (d.state === 'play') G.update(d, DT);
   check('停电时被老板抓：no-cue / dark', d.caught && d.caught.why === 'no-cue' && d.caught.cue === 'dark', d.caught && d.caught.why + '/' + d.caught.cue);
@@ -216,10 +216,33 @@ for (const li of [1, 3, 5]) {
   g = j(); while (g.state === 'play') { if (g.juan.state === 'squint' && g.hands === 'phone' && !g.sw) { G.toggleHands(g); g.sw = 1; } if (g.juan.state === 'stare' && g.hands === 'keyboard') G.toggleHands(g); G.update(g, DT); }
   check('同事：斜眼后切了又拿起来 = early', g.caught.why === 'early', g.caught.why);
 }
+// 第 3 天起不上课的局：谁先出门每局不一样；上课那局照原来的时间
+{
+  const firstOut = (li, seed, tutorial) => { const g = G.create(li, { seed, tutorial }); const ws = [...g.walkers.map(w => [w.kind, w.wait])]; if (g.juan) ws.push(['juan', g.juan.t]); return ws.sort((a, b) => a[1] - b[1])[0][0]; };
+  const kinds = new Set(); for (let s = 1; s <= 40; s++) kinds.add(firstOut(3, s, false));
+  check('第 4 天重玩：第一个来的人不固定', kinds.size >= 3, [...kinds].join('、'));
+  const lesson = G.create(3, { seed: 5, tutorial: true });
+  check('第 4 天上课那局：时间照原来', lesson.boss.wait === lesson.lv.boss.firstDelay && lesson.cleaner.wait === lesson.lv.cleaner.firstDelay && lesson.juan.t === lesson.lv.juan.firstDelay);
+  const d2 = G.create(1, { seed: 5, tutorial: false });
+  check('第 2 天不随机', d2.boss.wait === d2.lv.boss.firstDelay && d2.hr.wait === d2.lv.hr.firstDelay);
+  let early = 99; for (let s = 1; s <= 200; s++) { const g = G.create(4, { seed: s, tutorial: false }); early = Math.min(early, ...g.walkers.map(w => w.wait)); }
+  check('随机后最早也要第 4 秒才出门', early >= C.SHUFFLE_MIN, early.toFixed(2));
+}
+// 拿到三星直接过关；上课时不提前结束，课上完才结
+{
+  const fast = (li, tut) => { const g = G.create(li, { seed: 3, tutorial: tut }); for (const w of g.walkers) w.wait = 9999; if (g.juan) g.juan.t = 9999;
+    let i = 0; for (; i < 60 * 200 && g.state === 'play'; i++) { if (g.hands === 'keyboard' && !g.tut) G.toggleHands(g); if (i % 6 === 0) G.phoneInput(g, 'tap'); G.update(g, DT); } return g; };
+  const g = fast(1, false);
+  check('三星直接过关', g.state === 'done' && g.result === 'win' && G.stars(g) === 3 && g.moyu < g.lv.stars[2] + 1, 'moyu ' + g.moyu.toFixed(1) + ' / ' + g.lv.stars[2]);
+  const h = G.create(1, { seed: 3, tutorial: false }); h.moyu = h.lv.stars[1]; G.update(h, DT);
+  check('二星不提前结束', h.state === 'play');
+  const k = G.create(0, { seed: 3, tutorial: true }); k.moyu = k.lv.stars[2] + 5; G.update(k, DT);
+  check('第一天课还没上完：三星也不结束', k.state === 'play' && !!k.tut);
+}
 // 保洁课（1.1 第三天，无字）：五种玩家都能上完，课里不被抓，都经历过"影子在、手机在手、分在涨"；第二次来不提示，只记埋点
 {
   const kinds = ['follow', 'nothing', 'switcher', 'tapper', 'looker'];
-  let bad = [], judged = 0;
+  let bad = [], judged = 0, after = 0;
   for (const kind of kinds) for (let seed = 1; seed <= 30; seed++) {
     const g = G.create(2, { seed, tutorial: true }); let press = 0, felt = false, sw = false; const tap = fn => { if (--press <= 0) { fn(); press = 20; } };
     for (let i = 0; i < 60 * 120 && g.state === 'play' && g.tut; i++) {
@@ -234,14 +257,17 @@ for (const li of [1, 3, 5]) {
       G.update(g, DT);
       if (G.shadowLevel(g) > 0 && g.hands === 'phone' && g.moyu > before) felt = true;
     }
-    if (g.tut || g.state !== 'play' || !felt) bad.push(kind + '#' + seed + (g.tut ? ':' + g.tut.step : '') + ':' + g.state + (felt ? '' : ':没感受到'));
+    const won3 = g.state === 'done' && g.result === 'win' && G.stars(g) === 3;   // 点得飞快的，课一上完就三星过关了
+    if (g.tut || (g.state !== 'play' && !won3) || !felt) bad.push(kind + '#' + seed + (g.tut ? ':' + g.tut.step : '') + ':' + g.state + (felt ? '' : ':没感受到'));
     // 课后：保洁第二次来，不停、不慢、不提示
+    if (won3) continue;
+    after++;
     let hinted = 0; g.boss.wait = 9999; g.boss.phase = 'home'; g.boss.node = 0; if (g.hr) g.hr.wait = 9999;
     for (let i = 0; i < 60 * 60 && g.state === 'play' && !g.judged.cleaner2; i++) { if (g.hands === 'keyboard') G.toggleHands(g); if (g.hint && g.hint.target !== 'phone') hinted++; G.update(g, DT); if (g.events.some(e => e.what === 'cleaner-2')) judged++; g.events.length = 0; }
     if (hinted) bad.push(kind + '#' + seed + ':课后还在提示');
   }
   check('保洁课：五种玩家各 30 局都上完、不被抓、都感受到"她在也能玩"', !bad.length, bad.slice(0, 6).join(' '));
-  check('保洁第二次来：记了埋点', judged >= 140, judged + ' / 150 次');
+  check('保洁第二次来：记了埋点', judged >= after - 10 && after >= 100, judged + ' / ' + after + ' 次（另外 ' + (150 - after) + ' 局课上完就三星过关）');
 }
 
 console.log(fails ? fails + ' 项失败' : '全部通过');

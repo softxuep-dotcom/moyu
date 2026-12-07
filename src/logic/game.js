@@ -1,3 +1,4 @@
+import { teaDays } from './decor.js';
 // 熬到六点 —— 游戏规则和状态
 // 只管规则，不碰绘图和输入：Phaser 版和以后的小游戏版共用这一份。
 import { CONFIG as C, LEVELS, ACTIVITIES } from './config.js';
@@ -56,7 +57,7 @@ function create(levelIndex, opts) {
     gainT: 9, streak: 0,      // 画面反馈：离上一次涨分多久、这一串连点一共涨了多少
     pops: [], brokenT: 0,     // 画面反馈：冒心 / 冒分、这一局白打了
     walkers: [], boss: null, cleaner: null, juan: null, hr: null,
-    dark: lv.dark ? { on: false, done: false, since: 0 } : null, // 停电：每天一次
+    dark: lv.dark ? { on: false, done: false, since: 0, at: lv.dark.at } : null, // 停电：每天一次
     tut: null, tutEnabled: !!opts.tutorial, hint: null, judged: {},
     tutCur: null, tutTrail: [],   // 教学走过的步骤（埋点取走）
     events: [], toasts: [],
@@ -67,6 +68,7 @@ function create(levelIndex, opts) {
     caught: null,
     stats: { closeCalls: 0, falseAlarms: 0, inputs: 0, peeks: 0, glances: 0 },
   };
+  if (teaDays.includes(lv.day)) g.tea = { start: 25 + g.rand()*10, active: false, done: false, returned: -1 };
   g.boss = makeWalker('boss', lv.boss);
   g.walkers.push(g.boss);
   if (lv.cleaner) { g.cleaner = makeWalker('cleaner', lv.cleaner); g.walkers.push(g.cleaner); }
@@ -74,6 +76,8 @@ function create(levelIndex, opts) {
   if (lv.hr) { g.hr = makeWalker('hr', lv.hr); g.walkers.push(g.hr); }
   // 同事：seat 工作 → squint 斜眼 → stare 看着你。没有任何预兆，只有看旁边才看得到
   if (lv.juan) g.juan = { cfg: lv.juan, state: 'seat', t: lv.juan.firstDelay, glanceAt: -99, seenAt: null };
+  // 第 3 天起，不上课的局（重玩、死了重来、第 6 天以后）开场随机：免得死一次就背下来"第一个影子一定是保洁"
+  if (lv.day >= C.SHUFFLE_FROM && !(opts.tutorial && lv.lesson)) shuffleStart(g);
   if (g.tutEnabled) {
     // tut.day 是课号（1 老板 2 保洁 3 同事 4 HR 5 停电），1.1 起不等于第几天，见关卡的 lesson
     const first = { 1: 'start', 2: 'wait-cleaner', 3: 'wait-juan', 4: 'wait-hr', 5: 'wait-dark' }[lv.lesson];
@@ -82,6 +86,13 @@ function create(levelIndex, opts) {
     g.frozen = first === 'start';   // 第一天：玩家动手之前时间不走
   }
   return g;
+}
+
+// 每人第一次出门：4 秒 ~（原定时间 + 最短间隔），平均和原来差不多，但谁先来不一定；停电开始时间也随机
+function shuffleStart(g) {
+  for (const w of g.walkers) w.wait = randRange(g, [C.SHUFFLE_MIN, w.cfg.firstDelay + w.cfg.interval[0]]);
+  if (g.juan) g.juan.t = randRange(g, [C.SHUFFLE_MIN, g.juan.cfg.firstDelay + g.juan.cfg.interval[0]]);
+  if (g.dark) g.dark.at = randRange(g, [C.DARK_AT[0], Math.max(C.DARK_AT[0], Math.min(C.DARK_AT[1], daySeconds(g) - g.lv.dark.dur - 10))]);
 }
 
 // ---------- 角色移动 ----------
@@ -130,13 +141,6 @@ function updateWalker(g, w, dt) {
 
     case 'inspect':
       w.phase = 'return'; w.node = 3; w.wait = returnStep(w);
-      if (w.kind === 'hr') {
-        if (g.tut?.day === 4 && g.tut.step === 'wait') {
-          g.hrLessonSafeAt = g.clock;
-          g.judged.hrLessonTrip = w.outAt;
-          g.hint = null;
-        } else recordHrFollowup(g, 'safe');
-      }
       if (g.lv.day === 1) g.events.push({ type: 'dodged' });   // 新手关：大字祝贺
       else toast(g, t(w.kind === 'hr' ? 'toast.hr.leave' : 'toast.boss.leave'));
       break;
@@ -170,16 +174,10 @@ function checkHands(g, by) {
   }
 }
 
-function recordHrFollowup(g, action) {
-  if (g.judged.hrLessonTrip == null || g.hr.outAt === g.judged.hrLessonTrip || g.judged.hrFollowup) return;
-  g.judged.hrFollowup = true;
-  g.events.push({ type: 'judge', what: 'hr-2', action });
-}
-
 function catchPlayer(g, by) {
+  if (g.tea?.guided) { g.tea.guided = false; g.events.push({type:'tea-end',action:'caught'}); }
   g.state = 'caught';
   const why = caughtWhy(g, by);
-  if (by === 'hr') recordHrFollowup(g, why);
   g.caught = { by, why, cue: caughtCue(g, by, why), snap: snapshot(g) };
   g.peek = null;
   g.events.push({ type: 'caught', by });
@@ -263,7 +261,7 @@ function updateDark(g, dt) {
   if (!d || d.done) return;
   if (!d.on) {
     // 教学：等老板在屋里、你正在休息时才停电
-    if (g.t < g.lv.dark.at || (g.tut && g.tut.step === 'wait-dark' && (g.boss.phase !== 'home' || g.hands !== 'phone'))) return;
+    if ((g.tea && (!g.tea.done || g.clock-g.tea.returned<10)) || g.t < g.dark.at || (g.tut && g.tut.step === 'wait-dark' && (g.boss.phase !== 'home' || g.hands !== 'phone'))) return;
     d.on = true; d.since = g.t;
     g.events.push({ type: 'dark' });
     toast(g, t('toast.dark', { n: g.lv.dark.dur }), 2.6);
@@ -437,7 +435,7 @@ function tutorialStep(g) {
         break;
       case '4:wait':
         if (g.hr.phase === 'home') g.tut = null;
-        else if (g.hands === 'keyboard' && g.hr.phase !== 'return') g.hint = { text: t('tut.4.wait'), target: null };
+        else if (g.hands === 'keyboard') g.hint = { text: t('tut.4.wait'), target: null };
         break;
 
       // 周五：停电
@@ -499,6 +497,24 @@ function update(g, dt) {
   g.pops = g.pops.filter(p => p.t < 0.9);
   if (g.frozen) return;
 
+  const tea = g.tea;
+  if (tea && !tea.done && !tea.active && g.t >= tea.start) {
+    tea.active = true;
+    for (const w of [g.boss,g.hr].filter(Boolean)) Object.assign(w, makeWalker(w.kind,w.cfg));
+    if (g.juan) Object.assign(g.juan,{state:'seat',t:3,seenAt:null});
+    g.events.push({type:'tea-start'});
+  }
+  if (tea?.active && g.t >= tea.start + 20) {
+    tea.active = false; tea.done = true; tea.returned = g.clock;
+    for (const w of [g.boss,g.hr].filter(Boolean)) w.wait = 0;
+    tea.guided = g.teaLesson && g.hands === 'phone';
+    if (!tea.guided) g.events.push({type:'tea-end',action:g.hands === 'phone' ? 'phone' : 'self'});
+  }
+  if (tea?.guided) {
+    if (g.hands !== 'phone') {
+      g.events.push({type:'tea-end',action:g.clock-tea.returned >= 1.5 ? 'after-hint' : 'self'}); tea.guided = false;
+    } else dt *= 0.35;
+  }
   const s2 = lesson2(g);
   if ((g.tut && g.tut.day === 1 && g.tut.step === 'dodge') || s2 === 'peek' || s2 === 'dodged' || s2 === 'boss') dt *= C.TUT_SLOW;
   g.t += L2_CLOCK[s2] && (g.hands !== 'phone' || g.peek) ? 0 : dt;
@@ -512,20 +528,23 @@ function update(g, dt) {
         gain(g, g.act.roundGain, true);
       }
     }
-    g.moyuSeconds += dt;
+    // 休息了多少分钟（结算、分享用）：只算真在刷、真在打的时间，拿着手机发呆不算
+    const busy = g.act.input === 'hold' ? g.holding : g.taps.length && g.t - g.taps[g.taps.length - 1] < 1.5;
+    if (busy) g.moyuSeconds += dt;
   }
   for (const w of g.walkers) {
-    if (holds(g, w)) continue;
+    if ((tea?.active && w.kind !== 'cleaner') || holds(g, w)) continue;
     const quick = w.kind === 'boss' && w.phase === 'inspect' && g.tut && g.tut.day === 1 && g.tut.step === 'inspect';
     updateWalker(g, w, quick ? dt * C.TUT_INSPECT : dt);
     if (g.state !== 'play') return;
   }
-  updateJuan(g, dt);
+  if (!tea?.active) updateJuan(g, dt);
   updateDark(g, dt);
   if (g.state !== 'play') return;
   trackTrips(g, dt);
   cheer(g);
-  if (g.t >= daySeconds(g)) finish(g);
+  // 拿到三星直接过关（2026-12-04 用户定）；还在上课就等课上完
+  if (g.t >= daySeconds(g) || (stars(g) === 3 && !g.tut)) finish(g);
 }
 
 // 攒够一颗、两颗、三颗星时当场告诉玩家，不用等到下班

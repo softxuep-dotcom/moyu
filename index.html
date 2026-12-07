@@ -6,10 +6,10 @@
 <title>熬到六点</title>
 <link rel="icon" href="./assets/icon.png">
 <style>
-  :root { --paper: #fff5e7; --ink: #473a35; --edge: #b8a18c; --denim: #455974; }
+  :root { --paper: #FDEEDB; --card: #FEEFDC; --ink: #503326; --edge: #E8CFB0; --green: #7C9A4B; }
   html, body {
     margin: 0; height: 100%; overflow: hidden;
-    background: #F4E5D1;   /* 和游戏底色一致：画面铺满屏幕，不再留黑边 */
+    background: #FDEEDB;   /* 和游戏底色一致：画面铺满屏幕，不再留黑边 */
     touch-action: none; -webkit-user-select: none; user-select: none;
     -webkit-tap-highlight-color: transparent;
   }
@@ -22,20 +22,23 @@
     font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   }
   #salary.show { display: flex; }
-  #salary .box { background: var(--paper); border: 2px solid var(--ink); box-shadow: 2px 5px 0 var(--ink); border-radius: 12px; padding: 22px; width: min(300px, 80vw); }
-  #salary .t { font-size: 17px; font-weight: 600; color: var(--ink); }
+  /* 和游戏里的按钮、卡片一个样子：深色描边 + 底下一层厚度，按下去沉 */
+  #salary .box { background: var(--paper); border: 2px solid var(--ink); box-shadow: 0 5px 0 var(--ink); border-radius: 22px; padding: 22px; width: min(300px, 80vw); }
+  #salary .t { font-size: 19px; font-weight: 700; color: #5A3A2C; }
   #salary .s { font-size: 13px; color: #705d54; margin: 4px 0 14px; }
   #salary input {
     width: 100%; box-sizing: border-box; font-size: 18px; padding: 10px 12px;
-    border: 1.5px solid var(--edge); border-radius: 10px;
+    border: 2px solid var(--edge); border-radius: 14px; background: #fff;
     -webkit-user-select: text; user-select: text;
   }
   #salary .row { display: flex; gap: 10px; margin-top: 16px; }
   #salary button {
-    flex: 1; font-size: 16px; padding: 10px 0; border-radius: 10px;
-    border: 1.5px solid var(--edge); background: var(--paper); box-shadow: 0 2px 0 var(--edge); color: var(--ink);
+    flex: 1; font-size: 17px; font-weight: 700; padding: 11px 0; border-radius: 999px;
+    border: 2px solid var(--ink); background: var(--card); box-shadow: 0 4px 0 var(--ink); color: var(--ink);
+    position: relative; top: 0;
   }
-  #salary button.ok { background: var(--denim); border-color: var(--denim); color: #fff; }
+  #salary button:active { top: 3px; box-shadow: 0 1px 0 var(--ink); filter: brightness(0.92); }
+  #salary button.ok { background: var(--green); color: #fff; }
 </style>
 </head>
 <body>

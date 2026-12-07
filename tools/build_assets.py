@@ -284,6 +284,9 @@ def main():
         y0 = (h - bh) // 2
         im = im.crop((0, y0, w, y0 + bh)).resize((1200, 600), Image.LANCZOS)
         m[key] = {"src": save_jpg(im, key + ".jpg"), "w": 1200, "h": 600}
+    # 结算页上半屏用的整张 E3（约 4:3 显示，不能用上面裁成 2:1 的那张）
+    e3 = load("e3", "RGB").resize((1200, 800), Image.LANCZOS)
+    m["e3_full"] = {"src": save_jpg(e3, "e3_full.jpg", 84), "w": 1200, "h": 800}
 
     # ---- 角色设定图切成单个姿势 ----
     sprites = {}
@@ -308,7 +311,12 @@ def main():
     s2 = load("s2", "RGB")
     m["s2"] = {"src": save_jpg(s2, "s2.jpg"), "w": s2.width, "h": s2.height}
 
-    # 由本脚本生成，不要手改。图片路径相对网页根目录（Vite 会把 public/ 原样拷进产物）
+    # 别的脚本手动加进清单的项（desk-shadow、hr-reflection 等）原样保留，不然重跑会丢
+    if os.path.exists(MANIFEST):
+        with open(MANIFEST, encoding="utf8") as f:
+            for k, v in json.load(f).items():
+                m.setdefault(k, v)
+    # 图片路径相对网页根目录（Vite 会把 public/ 原样拷进产物）
     with open(MANIFEST, "w", encoding="utf8") as f:
         json.dump(m, f, ensure_ascii=False, indent=1)
 

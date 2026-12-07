@@ -2,6 +2,7 @@
 // 老板键已移除：手机上切到别的应用游戏就会自动暂停，效果一样，而且双指老板键容易误触。
 import { CONFIG as C, LEVELS, DAYS_PER_PAGE } from './logic/config.js';
 import { Game as G } from './logic/game.js';
+import { itemById, purchase } from './logic/decor.js';
 import * as R from './ui/render.js';
 import { screenDims } from './engine/layout.js';
 import { getRenderScale } from './engine/displayResolution.js';
@@ -13,7 +14,7 @@ import { track } from './analytics.js';
 import { portal, DEBUG, readSave, persistSave, setPlaying, commercialBreak, rewardedBreak, FEATURES } from './platform.js';
 import { initSound, unlockSound, playSound, muteSound, pauseSound, soundState } from './sound.js';
 function defaultSave() {
-  return { unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, records: {}, coins: 0, salary: 0, sound: true };
+  return { owned: {}, equip: {}, shopSeen: {}, clipsSeen: {}, wish: null, unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, started: {}, records: {}, coins: 0, salary: 0, sound: true };
 }
 function loadSave() {
   try {
@@ -27,6 +28,8 @@ function loadSave() {
       if (!s.order2) { [2, 3, 4].forEach(d => delete s.tutSeen[d]); s.order2 = 1; }
       // 1.1 第三天保洁的课改成无字的新课：重上一次
       if (!s.order3) { delete s.tutSeen[3]; s.order3 = 1; }
+      // 1.1 起记每天第一次开始（埋点按存档算人数用）：已经解锁到后面的天，前面的肯定开始过
+      if (!s.order4) { for (let d = 1; d < s.unlocked; d++) s.started[d] = true; s.order4 = 1; }
       return s;
     }
   } catch (e) { /* 隐私模式等情况读不到，直接用默认 */ }
@@ -75,18 +78,32 @@ export function createApp(scene, P) {
     if (lv.activities.indexOf(app.activity) < 0) app.activity = lv.activities[0];
     app.screen = 'intro'; app.overlay = null;
   }
+  // 开场说明页没人看（2026-12-04 用户定去掉）：点某一天、点"下一天"直接开玩，开局在画面上方亮 2 秒今天的主角。
+  // 新角色、新事件靠局里的无字课教；休息方式在日历页选，记在存档里
+  function playDay(i) {
+    app.levelIndex = i;
+    const lv = curLevel();
+    app.activity = lv.activities.indexOf(save.activity) >= 0 ? save.activity : lv.activities[0];
+    startPlay();
+    app.opening = 0;
+  }
   function startPlay(replayTutorial = false) {
     const lv = curLevel();
     app.game = G.create(app.levelIndex, { activity: app.activity, tutorial: replayTutorial || !save.tutSeen[lv.day], seed: app.seed });
-    track.begin(app.game);
-    app.screen = 'play'; app.overlay = null; app.ui.dragOverToggle = false; app.cheer = null;
+    app.game.equip = {...save.equip,day:lv.day};
+    app.game.petOffset = lv.day > 10 ? (lv.day-10)*2 : 0;
+    app.game.teaLesson = !save.teaLearned;
+    if ([7,10].includes(lv.day) && !save.started[lv.day]) track.event('news','day-' + lv.day,'reached');
+    track.begin(app.game, !save.started[lv.day], () => { save.started[lv.day] = true; writeSave(); });
+    app.screen = 'play'; app.overlay = null; app.ui.dragOverToggle = false; app.cheer = null; app.opening = null;
   }
   function goResult() {
     const g = app.game, lv = g.lv;
     const stars = G.stars(g), win = g.result === 'win';
     let coins = 0, rank = 0;
+    const firstClear = win && !save.cleared[lv.day];
     if (win) {
-      coins = C.COIN_CLEAR + Math.floor(g.moyu - lv.target) + (stars === 3 ? C.COIN_3STAR : 0);
+      coins = !firstClear ? 5 + 10 * Math.max(0, stars - (save.stars[lv.day] || 0)) : C.COIN_CLEAR + Math.floor(g.moyu - lv.target) + (stars === 3 ? C.COIN_3STAR : 0);
       save.coins += coins;
       save.cleared[lv.day] = true;
       save.stars[lv.day] = Math.max(save.stars[lv.day] || 0, stars);
@@ -103,8 +120,9 @@ export function createApp(scene, P) {
       coins, rank, hasNext: win && app.levelIndex + 1 < LEVELS.length, allClear: win && app.levelIndex + 1 === LEVELS.length, income: 0,
     };
     updateIncome();
+    app.preview = null;
     app.screen = 'result';
-    track.result(win, stars);
+    track.result(win, stars, firstClear);
     track.see('result', [app.result.hasNext ? ['button', 'result-next'] : ['button', 'result-again'], ...(FEATURES.rewardedRevive && coins > 0 ? [['rewarded', 'doubleCoins']] : [])]);
     playSound(win ? 'win' : 'lazy');
   }
@@ -167,11 +185,36 @@ export function createApp(scene, P) {
     else if (id === 'retry') track.interact('button', app.screen === 'result' ? 'result-again' : 'caught-retry');
     else if (id === 'tutorial') track.event('tutorial', 'replay', 'selected');
     // 插屏：只在“马上要开始玩”的时候给机会（开始、重来、教学、继续），去说明页和日历不给
-    if (id === 'start' || id === 'tutorial' || id === 'retry' || id === 'resume') await withAd(() => commercialBreak(mute));
-    if (id.indexOf('day:') === 0) { goIntro(+id.slice(4)); return; }
+    if (id === 'start' || id === 'tutorial' || id === 'retry' || id === 'resume' || id === 'next' || id.indexOf('day:') === 0) await withAd(() => commercialBreak(mute));
+    if (id.indexOf('day:') === 0) { playDay(+id.slice(4)); return; }
     if (id.indexOf('page:') === 0) { app.page += +id.slice(5); return; }
     if (id.indexOf('rank:') === 0) { app.rankDay = +id.slice(5); return; }
-    if (id.indexOf('act:') === 0) { app.activity = id.slice(4); return; }
+    if (id.indexOf('act:') === 0) { app.activity = save.activity = id.slice(4); writeSave(); return; }
+    if (id === 'shop') {
+      app.shopFrom = app.screen; app.shopTab = 0; app.shopSlot = null; app.preview = null;
+      track.event('shop','open',app.screen === 'menu' ? 'calendar' : app.screen);
+      app.screen = 'shop'; return;
+    }
+    if (id === 'shop-back') { app.screen = app.shopFrom; app.preview = null; return; }
+    if (id.startsWith('slot:')) { app.shopSlot = id.slice(5); app.preview = null; return; }
+    if (id.startsWith('tab:')) { app.shopTab = Number(id.slice(4)); app.shopSlot = null; app.preview = null; return; }
+    if (id.startsWith('preview:')) {
+      app.preview = id.slice(8);
+      save.shopSeen[app.preview] = true; writeSave(); return;
+    }
+    if (id === 'buy' || id.startsWith('buyNow:')) {   // buyNow：结算页上直接买
+      if (id.startsWith('buyNow:')) app.preview = id.slice(7);
+      const i = itemById[app.preview];
+      if (!i || i.day > save.unlocked) return;
+      if (!save.owned[i.id] && save.coins < i.price) { save.wish = i.id; writeSave(); return; }
+      const first = !Object.keys(save.owned).length, fresh = !save.owned[i.id];
+      if (purchase(save, i.id)) {
+        if (fresh) track.event('shop-buy',i.id,'day-' + save.unlocked);
+        if (first) track.event('shop','first-buy','day-' + save.unlocked);
+        writeSave(); app.preview = null;
+      }
+      return;
+    }
     switch (id) {
       case 'cover': goMenu(); break;
       case 'start': startPlay(); break;
@@ -188,19 +231,19 @@ export function createApp(scene, P) {
         save.coins += result.coins;
         result.coins *= 2;
         result.coinsDoubled = true;
+        track.event('coins','double','watched');
         writeSave();
         break;
       }
       case 'revive': {
         const g = app.game;
         // Poki：看完激励视频才继续；没看完、没广告都不给
-        if (!g || g.state !== 'caught' || g.reviveUsed) break;
-        if (FEATURES.rewardedRevive && !(await withAd(() => rewardedBreak(mute)))) { flash(t('ending.noReward')); break; }
+        if (FEATURES.rewardedRevive && !(await withAd(() => rewardedBreak(mute)))) break;
         if (app.game === g && app.screen === 'play' && G.revive(g)) startCountdown(2);
         break;
       }
       case 'retry': startPlay(); break;
-      case 'next': goIntro(app.levelIndex + 1); break;
+      case 'next': playDay(app.levelIndex + 1); break;
       case 'settings': app.screen = 'settings'; break;
       case 'rank': if (C.SHOW_RANK) app.screen = 'rank'; break;
       case 'language': track.event('language', nextLang(), 'selected'); setLang(nextLang()); break;
@@ -232,7 +275,7 @@ export function createApp(scene, P) {
     const g = app.game;
     if (app.screen === 'play' && !app.overlay && g && g.state === 'play') {
       const L = playLayout(), c = toContent(ptr);
-      if (inRect(c, L.pause)) { ptr.role = 'pause'; return; }
+      if (inRect(c, L.pause)) { ptr.role = 'pause'; app.pressedId = 'pause'; return; }
       for (const dir of Object.keys(L.peeks)) {
         if (inRect(c, L.peeks[dir])) { G.startPeek(g, dir); ptr.role = 'peek:' + dir; return; }
       }
@@ -328,7 +371,9 @@ export function createApp(scene, P) {
   // 走近没有任何声音，只能看影子和反光。人已经走到桌前、你在工作（安全了）才响脚步，只添一点紧张感
   function processEvents(g) {
     for (const ev of g.events) {
-      if (ev.type === 'arrive') playSound(ev.who === 'hr' ? 'heels' : 'near');
+      if (ev.type === 'tea-start') track.event('event','tea','seen');
+      else if (ev.type === 'tea-end') { track.event('tea','end',ev.action); save.teaLearned = true; writeSave(); }
+      else if (ev.type === 'arrive') playSound(ev.who === 'hr' ? 'heels' : 'near');
       else if (ev.type === 'work' || ev.type === 'rest' || ev.type === 'peek') playSound('tap');   // 切换、看一眼：普通按钮声
       else if (ev.type === 'caught') { app.caughtT = 0; track.caught(ev.by); playSound('caught'); }
       else if (ev.type === 'star') { track.star(ev.n); app.cheer = { t: 0, stars: ev.n, text: t('toast.star.' + ev.n) }; playSound('star', { rate: [1, 1, 1.122, 1.26][ev.n] }); }
@@ -361,7 +406,17 @@ export function createApp(scene, P) {
       return;
     }
     if (app.overlay) return;
+    if (app.opening != null && (app.opening += dt) > C.OPENING) app.opening = null;
     G.update(g, dt);
+    if (g.lv.day >= 10 && g.act.input === 'tap' && g.hands === 'phone' && !g.peek) {
+      const clip = (g.contentIndex + g.petOffset) % 9;
+      if (clip < 3 && !save.clipsSeen[clip]) {
+        g.newClipAt = g.contentIndex;
+        save.clipsSeen[clip] = true;
+        if (!save.petSeen) track.event('video','pack-A','first-seen');
+        save.petSeen = true; writeSave();
+      }
+    }
     processEvents(g);
     if (g.tutEnabled && !g.tut && !save.tutSeen[g.lv.day]) track.frame(playing, true);   // 最后一步走完
     if (g.tutEnabled && !g.tut && !save.tutSeen[g.lv.day]) { save.tutSeen[g.lv.day] = true; writeSave(); }
@@ -388,18 +443,17 @@ export function createApp(scene, P) {
       case 'menu': R.drawMenu(P, app, save, d); break;
       case 'intro': R.drawIntro(P, app, curLevel(), app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
       case 'play':
-        if (app.game.state === 'caught' && app.caughtT >= 1.1) {
-          R.drawCaught(P, app, app.game, d);
-          break;
-        }
         R.drawPlay(P, app, app.game, d, app.time);
         // 先定格一拍：看清是哪一刻、手机还在手上，再出结算
-        if (app.game.state === 'caught') R.drawCaughtFreeze(P, app, app.game, d);
+        if (app.game.state === 'caught') { if (app.caughtT < 1.1) R.drawCaughtFreeze(P, app, app.game, d); else R.drawCaught(P, app, app.game, d); }
         if (app.overlay === 'pause' || app.overlay === 'hidden') R.drawPause(P, app, d);
         if (app.overlay === 'countdown') R.drawCountdown(P, Math.ceil(app.countdown), d);
+        if (app.opening != null && app.game.state === 'play') R.drawOpening(P, app.game, d, app.opening);
         break;
+      case 'shop': R.drawShop(P, app, save, d); break;
       case 'result': R.drawResult(P, app, app.result, save, d, app.time); break;
     }
+    R.drawPressed(P, app);
     if (app.flash) drawFlash(d);
     P.end();
   }

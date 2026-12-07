@@ -1,5 +1,6 @@
 // Poki 埋点（developers.poki.com/guide/game-events）。其他平台 measure() 什么都不做。
 // 规则：start / complete / fail 进 Progress；visible / interact 进 Interaction；其余进 Other。一局只报一次结果。名字里不能有 / 和 ^。
+// first：每份存档每天第一次开始 / 第一次过关（重玩不报），按存档算每天走到多少人。level 是每局都报。
 // caught-why：late / early / saw / no-cue / no-look（见 game.js caughtWhy）；judge：cleaner-lesson-boss、cleaner-2（app.js 转报）
 import { measure } from './platform.js';
 
@@ -26,10 +27,16 @@ function end(action) {
 }
 export const track = {
   // 新的一局。上一局被叫走后没继续 = 失败
-  begin(g) { track.leave(); run = { g, level: String(g.lv.day), started: false, ended: false, step: null, hinted: false }; shown = ''; },
+  // first：这份存档第一次开始这一天；onFirst 在真正开始玩时回调（存档记下）
+  begin(g, first = false, onFirst = null) {
+    track.leave();
+    run = { g, level: String(g.lv.day), started: false, ended: false, step: null, hinted: false, first, onFirst };
+    shown = '';
+  },
   leave() { if (run && run.g.state === 'caught') end('fail'); },
-  result(win, stars) {
+  result(win, stars, firstClear = false) {
     end(win ? 'complete' : 'fail');
+    if (firstClear && run) measure('first', run.level, 'complete');
     if (win && run) measure('stars', 'level-' + run.level, stars + '-stars');
   },
   caught(by) {
@@ -51,6 +58,7 @@ export const track = {
     if (playing && !run.started) {
       run.started = true;
       measure('level', run.level, 'start');
+      if (run.first) { measure('first', run.level, 'start'); run.first = false; if (run.onFirst) run.onFirst(); }
       if (g.lv.activities.length > 1) measure('activity', g.act.id, 'selected');
     }
     const trail = g.tutTrail.splice(0);

@@ -28,6 +28,13 @@ export function run(li, who, seed, act, revive, tps) {
     const sh = G.shadowLevel(g), rf = G.reflectLevel(g), onPhone = g.hands === 'phone';
     if (g.act.input === 'hold') { if (onPhone && !g.peek && !g.holding) G.phoneInput(g, 'holdStart'); }
     else if (g.act.input === 'tap' && onPhone && !g.peek) { tapAcc += DT * (tps || p.tps); while (tapAcc >= 1) { tapAcc--; G.phoneInput(g, 'tap'); } }
+    if (g.tea?.active) {
+      queue = [];
+      if (g.hands === 'keyboard') G.toggleHands(g);
+      if (g.peek) G.endPeek(g);
+      if (g.t >= g.tea.start+19.8 && onPhone) G.toggleHands(g);
+      G.update(g,DT); continue;
+    }
     const free = g.act.input !== 'hold' || g.round < 0.3;   // 打小游戏：打完一局再抬头
     if (sh > prevSh + 1e-6) add('shadow');
     if (rf > prevRf + 1e-6 && onPhone) add('reflect');

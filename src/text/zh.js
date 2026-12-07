@@ -35,7 +35,7 @@ export default {
   'title': '熬到六点',
 
   'act.video': '刷短视频', 'act.video.hint': '拿着手机就涨，点屏幕涨得更快', 'act.video.desc': '拿着就涨，\n点屏幕更快',
-  'act.game': '打小游戏', 'act.game.hint': '按住手机屏幕，每满 {s} 秒 +{n}', 'act.game.desc': '{s} 秒一局，打完才算',
+  'act.game': '打小游戏', 'act.game.hint': '拿着就涨，按住每满 {s} 秒再 +{n}', 'act.game.desc': '拿着就涨，\n按住 {s} 秒一局多加分',
   'video.1': '橘猫把杯子\n推下桌', 'video.2': '一碗冒热气\n的面', 'video.3': '戴墨镜的\n柴犬', 'video.4': '海边日落', 'video.5': '跳舞的小人', 'video.6': '切彩色肥皂',
 
   'day.1': '周一', 'day.2': '周二', 'day.3': '周三', 'day.4': '周四', 'day.5': '周五', 'day.6': '周六', 'day.n': '第 {n} 天',
@@ -52,10 +52,9 @@ export default {
 
   // 提示条
   'toast.hr.leave': 'HR 微笑着走了', 'toast.boss.leave': '老板看你在忙，先走了', 'toast.close': '好险！',
-  'toast.dark': '停电了！{n} 秒看不到影子', 'toast.light': '来电了',
+  'toast.dark': '停电了！{n} 秒后来电', 'toast.light': '来电了',
   'toast.dodged': '躲过去了！', 'toast.star.1': '今天稳了！', 'toast.star.2': '两颗星了！', 'toast.star.3': '三颗星！',
   'toast.revive.juan': '"再歇一会儿。" 同事点点头，转回去了', 'toast.revive.hr': '"再歇一会儿。" HR 点点头，先走了', 'toast.revive.boss': '"再歇一会儿。" 老板点点头，先走了',
-  'toast.tut.juan': '他看完会歇一阵，记得隔一会儿看看旁边', 'toast.tut.dark': '来电之前，隔几秒就看一眼',
 
   // 教学
   'tut.1.start': '点手机刷视频，攒满放松值\n别被老板看见！',
@@ -63,14 +62,6 @@ export default {
   'tut.1.switch': '老板要出来了！\n点「切回工作」',
   'tut.1.shadow': '桌上有影子，老板来了！\n点「切回工作」',
   'tut.1.resume': '老板走了，点「继续休息」',
-  'tut.3.peek': '同事会随机看你，没有任何提示。\n点「看旁边」看看他',
-  'tut.3.switch': '他斜眼看过来了！\n点「切回工作」',
-  'tut.3.wait': '他看你时别拿手机。\n等他转回去…',
-  'tut.4.peek': '手机屏幕上有个反光的人影！\n点「看身后」',
-  'tut.4.switch': '是 HR，她要来找你填表！\n点「切回工作」',
-  'tut.4.wait': '她还在身后，先保持工作。',
-  'tut.5.peek': '停电了，桌上看不到影子。\n点「看前方」，自己看看有没有人',
-  'tut.5.release': '现在没人，继续休息。\n来电之前隔几秒看一眼',
 
   // 游戏画面
   'hud.off': '下班 18:00', 'hud.dark': '停电 还剩 {n} 秒', 'hud.score': '放松 {n} / {max}',
@@ -95,7 +86,7 @@ export default {
 
   // 页面
   'cover.start': '点击开始上班', 'menu.coins': '休息币 {n}', 'menu.week': '第 {n} 周', 'menu.locked': '未解锁', 'menu.new': '新',
-  'unlockAll.btn': '解锁全部关卡', 'unlockAll.desc': '全部 {n} 天马上都能玩\n不用一天一天过', 'unlockAll.have': '你有', 'unlockAll.short': '休息币不够，还差 {n}', 'unlockAll.later': '先不了', 'unlockAll.done': '解锁成功！全部 {n} 天都能玩了', 'unlockAll.already': '已经全部解锁了',
+  'unlockAll.tag': '终极挑战', 'unlockAll.btn': '解锁全部关卡', 'unlockAll.desc': '全部 {n} 天马上都能玩\n直接去挑战最难的第 {n} 天', 'unlockAll.have': '你有', 'unlockAll.short': '休息币不够，还差 {n}', 'unlockAll.later': '先不了', 'unlockAll.done': '解锁成功！全部 {n} 天都能玩了', 'unlockAll.already': '已经全部解锁了',
   'menu.prev': '‹ 上一周', 'menu.next': '下一周 ›', 'menu.rank': '战绩榜', 'menu.settings': '设置',
   'menu.help': '低头休息时看不见周围，抬头看周围时不算休息。\n有人走到桌前时手里拿着手机，就会被叫走。\n\n切到别的应用时，游戏会自动暂停',
   'settings.title': '设置', 'settings.salary': '修改月薪', 'settings.sound': '音效：{v}', 'settings.on': '开', 'settings.off': '关', 'settings.reset': '清空存档',
@@ -110,4 +101,15 @@ export default {
   'res.next': '下一天', 'res.again': '再来一次', 'res.copy': '复制战绩',
   'pause.title': '已暂停', 'pause.resume': '继续', 'pause.auto': '切到别的应用时游戏会自动暂停',
   'share.main': '{day} · 带薪休息 {n} 分钟', 'share.pay': ' = 白赚 ¥{n}', 'share.close': ' · 差点被叫走 {n} 次', 'share.copied': '已复制战绩',
+  'kb.hold': '键盘：按住 {k}',
+  'kb.press': '键盘：按 {k}',
+  'kb.tap': '键盘：点 {k} 额外加分',
+  'keys.title': '按键',
+  'keys.space': '空格',
+  'keys.esc': 'Esc',
+  'keys.toggle': '切回工作 /\n拿起手机',
+  'keys.use': '点手机（加分）',
+  'keys.hold': '按住打游戏',
+  'keys.pause': '暂停',
+  'cues.title': '留意这些',
 };

@@ -17,7 +17,6 @@ export const CONFIG = {
   TUT_SLOW: 0.35,         // 第一天第二次出影子：时间放慢到这么多
   TUT_WAIT: 1.5,          // 先让玩家自己试，这么久没反应才伸手提示
   TAP_LOOK_TUT: 2.5,      // 教学暂停时轻点，留时间看完提示
-  TUT_SEE: 1.8,           // 保洁课认人那一步：轻点看前方留这么久
   INSPECT_TIME: 3,        // 老板在桌前检查多久
   RETURN_STEP_MULT: 0.7,  // 返回时每步用时倍率
   STEP_JITTER: 0.4,       // 每步用时随机 ±
@@ -27,7 +26,7 @@ export const CONFIG = {
   CLOSE_CALL_WINDOW: 1.0, // 收好手机后不到这么多秒老板就到了，算"险些被抓"
   COIN_CLEAR: 20,
   COIN_3STAR: 10,
-  UNLOCK_ALL_PRICE: 300,  // 日历页"解锁全部关卡"的价格。每过一天约挣 23 个休息币，300 ≈ 攒 13 天（用户要求"有点贵"）
+  UNLOCK_ALL_PRICE: 230,  // "解锁全部关卡"的价格（结算页右上角"终极挑战"）。每过一天约挣 23 个休息币，230 ≈ 攒 10 天（用户 2026-12-07 从 300 下调）
   SECRET_TAPS: 12,        // 日历页左上角连点几下直接解锁全部（测试、审核用），两下之间不能超过 1.5 秒
   NEAR_SHADOW: 0.3,       // 每有一个人在走廊近处，阴影加这么多
   DESK_SHADOW: 0.55,      // 有人站在桌前，阴影加这么多
@@ -40,6 +39,14 @@ export const CONFIG = {
   SHOW_RANK: false,       // 战绩榜入口先关着，等接入微信世界榜（总放松币）再开；成绩照常记录
 };
 
+// 电脑键盘：左手一组，键挨着（2026-12-07 用户要求，原来显示的是方向键 + 空格，两只手离得远）。
+// 每项第一个键是画面上显示的，后面的也能用（方向键留给习惯的人）
+export const KEYS = {
+  front: ['KeyW', 'ArrowUp'], side: ['KeyD', 'ArrowRight'], back: ['KeyS', 'ArrowDown', 'KeyA', 'ArrowLeft'],
+  toggle: ['Space'], phone: ['KeyE', 'KeyF', 'Enter'], pause: ['Escape', 'KeyP'],
+};
+export const KEY_LABEL = { front: 'W', side: 'D', back: 'S', phone: 'E', pause: 'Esc' };   // 空格按语言写（keys.space）
+
 // 两种休息方式（用户定的规则，改之前先看设计文档 3.4；看小说 2026-12-04 已移除）
 // 共同点：手机在手、眼睛看着手机时才涨分；抬头、工作、掏手机、收手机时都不涨
 export const ACTIVITIES = {
@@ -49,10 +56,10 @@ export const ACTIVITIES = {
     retract: 0.3,
     hint: t('act.video.hint'), desc: t('act.video.desc'),
   },
-  game: {    // 按住满 roundTime 秒立刻到账 roundGain，接着打下一局；没打满就中断，这一局白打，已到账的不扣
-    id: 'game', name: t('act.game'), input: 'hold', roundTime: 3, roundGain: 4.5,
+  game: {    // 和刷视频一样拿着就涨 perSec/秒；再按住满 roundTime 秒额外 +roundGain，没打满就中断，这一局白打（2026-12-07 用户定，原来没有自动涨、每局 +4.5；没被抓时比刷视频分高、但按住时不能抬头，被抓更多）
+    id: 'game', name: t('act.game'), input: 'hold', perSec: 0.3, roundTime: 3, roundGain: 0.9,
     retract: 0.4,
-    hint: t('act.game.hint', { s: 3, n: num(4.5, 1) }), desc: t('act.game.desc', { s: 3 }),
+    hint: t('act.game.hint', { s: 3, n: num(0.9, 1) }), desc: t('act.game.desc', { s: 3 }),
   },
 };
 
@@ -81,11 +88,26 @@ export const LEVELS = [
   },
   // 1.1 起出场顺序：老板 → HR → 保洁 → 同事 → 停电（原来是保洁、同事、HR）。
   // 同事最难（没有预兆），放后面；HR 的预兆在手机上，玩家本来就盯着；保洁等玩家被吓过两轮再教"先看一眼"。
-  // lesson：这一天上哪一课（1 老板 2 保洁 3 同事 4 HR 5 停电），和第几天不再一一对应
+  // lesson：这一天第一次见谁（1 老板 2 保洁 3 同事 4 HR 5 停电），和第几天不再一一对应。
+  // 2026-12-07 起只有老板（1）上课，其余不上课、开局缩进对应的"看"按钮，让玩家自己摸索；这一天第一次玩不打乱出场顺序
+  // 2026-12-07 看了 Poki 1.1 数据（文档 5.2e-2）：HR 放第二天，线降到 28 过关率反而更低（被抓多），
+  // 换回保洁第二天（90 秒），HR 挪到第三天
   {
-    day: 2, name: t('day.2'), seconds: 105, stars: [28, 37, 44], lesson: 4,
-    boss: { interval: [15, 21], step: 2.0, nearMin: 1.2, fake: 0, firstDelay: 22 },
-    cleaner: null, juan: null,
+    day: 2, name: t('day.2'), seconds: 90, stars: [16, 22, 28], lesson: 2,
+    boss: { interval: [15, 21], step: 2.0, nearMin: 1.2, fake: 0, firstDelay: 20 },
+    cleaner: { interval: [13, 19], step: 2.0, mop: 4, firstDelay: 4 },
+    juan: null, hr: null,
+    activities: ['video'],
+    peeks: ['front'],
+    newRoute: 'cleaner',
+    intro: t('intro.cleaner'),
+  },
+  {
+    // 从周三起老板会假动作：走到一半转身回去
+    day: 3, name: t('day.3'), stars: [20, 27, 33], lesson: 4,
+    boss: { interval: [14, 19], step: 1.9, nearMin: 1.1, fake: 0.08, firstDelay: 22 },
+    cleaner: { interval: [15, 22], step: 2.0, mop: 4, firstDelay: 30 },   // 保洁晚点出门，不挤 HR 那一课
+    juan: null,
     hr: { interval: [24, 33], step: 2.8, nearMin: 1.6, firstDelay: 6 },   // 第一次见 HR：比后面几天慢，反光在屏幕上多留一会儿
     activities: ['video'],
     peeks: ['front', 'back'],
@@ -93,19 +115,7 @@ export const LEVELS = [
     intro: t('intro.hr'),
   },
   {
-    // 从周三起老板会假动作：走到一半转身回去
-    day: 3, name: t('day.3'), stars: [26, 35, 41], lesson: 2,
-    boss: { interval: [14, 19], step: 1.9, nearMin: 1.1, fake: 0.08, firstDelay: 20 },
-    cleaner: { interval: [13, 19], step: 2.0, mop: 4, firstDelay: 4 },
-    juan: null,
-    hr: { interval: [24, 33], step: 2.4, nearMin: 1.1, firstDelay: 30 },
-    activities: ['video'],
-    peeks: ['front', 'back'],
-    newRoute: 'cleaner',
-    intro: t('intro.cleaner'),
-  },
-  {
-    day: 4, name: t('day.4'), stars: [20, 27, 32], lesson: 3,
+    day: 4, name: t('day.4'), stars: [22, 29, 34], lesson: 3,
     boss: { interval: [14, 19], step: 1.8, nearMin: 1.0, fake: 0.15, firstDelay: 18 },
     cleaner: { interval: [15, 22], step: 2.0, mop: 4, firstDelay: 14 },
     juan: { interval: [15, 22], squint: 3, stare: 4, firstDelay: 8 },
@@ -117,7 +127,7 @@ export const LEVELS = [
   },
   {
     // dark：每天停电一次，第 at 秒开始，停 dur 秒。停电时桌上没有影子，只能主动看前方
-    day: 5, name: t('day.5'), stars: [19, 26, 32], lesson: 5,
+    day: 5, name: t('day.5'), stars: [21, 28, 34], lesson: 5,
     boss: { interval: [12, 16], step: 1.6, nearMin: 0.95, fake: 0.2, firstDelay: 10 },
     cleaner: { interval: [16, 23], step: 2.0, mop: 4, firstDelay: 8 },
     juan: { interval: [14, 21], squint: 2.5, stare: 3.5, firstDelay: 18 },
@@ -129,7 +139,7 @@ export const LEVELS = [
     intro: t('intro.5'),
   },
   {
-    day: 6, name: t('day.6'), stars: [19, 26, 32],
+    day: 6, name: t('day.6'), stars: [21, 28, 34],
     boss: { interval: [12, 16], step: 1.6, nearMin: 0.95, fake: 0.25, firstDelay: 10 },
     cleaner: { interval: [15, 22], step: 1.8, mop: 4, firstDelay: 6 },
     juan: { interval: [13, 19], squint: 2.5, stare: 3, firstDelay: 12 },
@@ -173,7 +183,8 @@ function makeDay(round, mods, day) {
     dark: { at: 20, dur: DARK_DUR[grade.dark] },
     newRoute: null, lesson: null,
     intro: t('intro.n', { n: DARK_DUR[grade.dark] }),
-    stars: dayStars(grade).map(n => n + (day > 7 && teaDays.includes(day) ? 2 : 0)),
+    // 第 4 天起全体 +2（用户 12-07 定）；茶歇日再 +2；第 36 天不放茶歇，但照旧多 2
+    stars: dayStars(grade).map(n => n + 2 + ((day > 7 && teaDays.includes(day)) || day === 36 ? 2 : 0)),
   });
 }
 // 过关线跟着难度降：按每秒 2 / 2.5 / 3 下的模拟拟合，降幅故意只取约 2/3，让过关率逐步下降；改难度后要重新看 npm run sim

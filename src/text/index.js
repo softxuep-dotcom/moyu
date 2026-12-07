@@ -1,4 +1,4 @@
-// 文字：代码里只写编号 t('编号', { 变量 })，各语言的内容在 zh.js / en.js / fr.js。
+// 文字：代码里只写编号 t('编号', { 变量 })，各语言的内容在 zh / en / fr / es / de / pt.js。
 // 每个平台带哪些语言由 tables.js 决定（Poki 打包和 npm run dev:poki 时换成 tables.poki.js）。
 import TABLES from './tables.js';
 
@@ -33,5 +33,5 @@ export function setLang(code) {
   if (url.href === location.href) location.reload(); else location.replace(url.href);
 }
 
-// 小数：法语、西班牙语用逗号
-export const num = (n, digits) => { const s = n.toFixed(digits); return lang === 'fr' || lang === 'es' ? s.replace('.', ',') : s; };
+// 小数：法语、西语、德语、葡语用逗号
+export const num = (n, digits) => { const s = n.toFixed(digits); return ['fr', 'es', 'de', 'pt'].includes(lang) ? s.replace('.', ',') : s; };

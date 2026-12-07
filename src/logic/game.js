@@ -18,7 +18,7 @@ function mulberry32(seed) {
 }
 function randRange(g, r) { return r[0] + g.rand() * (r[1] - r[0]); }
 function handsSafe(g) { return g.hands === 'keyboard' || g.hands === 'toKeyboard'; }
-function toast(g, text, dur) { g.toasts.push({ text, t: dur || 1.8 }); }
+function toast(g, text, dur) { g.toasts.push({ text, t: dur || 1.8, dur: dur || 1.8 }); }
 
 // ---------- 创建 ----------
 // 走动的角色（老板、保洁阿姨）
@@ -58,7 +58,7 @@ function create(levelIndex, opts) {
     pops: [], brokenT: 0,     // 画面反馈：冒心 / 冒分、这一局白打了
     walkers: [], boss: null, cleaner: null, juan: null, hr: null,
     dark: lv.dark ? { on: false, done: false, since: 0, at: lv.dark.at } : null, // 停电：每天一次
-    tut: null, tutEnabled: !!opts.tutorial, hint: null, judged: {},
+    tut: null, tutEnabled: !!opts.tutorial, hint: null,
     tutCur: null, tutTrail: [],   // 教学走过的步骤（埋点取走）
     events: [], toasts: [],
     falseAlarmT: 0,
@@ -66,7 +66,7 @@ function create(levelIndex, opts) {
     reviveUsed: false,
     cheered: 0,           // 已经报过几颗星
     caught: null,
-    stats: { closeCalls: 0, falseAlarms: 0, inputs: 0, peeks: 0, glances: 0 },
+    stats: { closeCalls: 0, falseAlarms: 0, inputs: 0, peeks: 0, glances: 0, looks: { front: 0, side: 0, back: 0 }, firstLook: {} },
   };
   if (teaDays.includes(lv.day)) g.tea = { start: 25 + g.rand()*10, active: false, done: false, returned: -1 };
   g.boss = makeWalker('boss', lv.boss);
@@ -76,14 +76,14 @@ function create(levelIndex, opts) {
   if (lv.hr) { g.hr = makeWalker('hr', lv.hr); g.walkers.push(g.hr); }
   // 同事：seat 工作 → squint 斜眼 → stare 看着你。没有任何预兆，只有看旁边才看得到
   if (lv.juan) g.juan = { cfg: lv.juan, state: 'seat', t: lv.juan.firstDelay, glanceAt: -99, seenAt: null };
-  // 第 3 天起，不上课的局（重玩、死了重来、第 6 天以后）开场随机：免得死一次就背下来"第一个影子一定是保洁"
+  // 第 3 天起，重玩和第 6 天以后开场随机：免得死一次就背下来"第一个影子一定是保洁"。
+  // 新人那天第一次玩不随机：按关卡写好的时间，新来的人先单独出场（第一次见面也比后面几天慢）
   if (lv.day >= C.SHUFFLE_FROM && !(opts.tutorial && lv.lesson)) shuffleStart(g);
-  if (g.tutEnabled) {
-    // tut.day 是课号（1 老板 2 保洁 3 同事 4 HR 5 停电），1.1 起不等于第几天，见关卡的 lesson
-    const first = { 1: 'start', 2: 'wait-cleaner', 3: 'wait-juan', 4: 'wait-hr', 5: 'wait-dark' }[lv.lesson];
-    if (first) { g.tut = { day: lv.lesson, step: first }; g.tutCur = tutKey(g.tut); g.tutTrail.push(g.tutCur); }
-    if (first === 'start') g.lookT = g.toggleT = 0;
-    g.frozen = first === 'start';   // 第一天：玩家动手之前时间不走
+  // 只有第一天老板有课（2026-12-07 用户定：除了划手机和躲老板，其余让玩家自己摸索）
+  if (g.tutEnabled && lv.lesson === 1) {
+    g.tut = { day: 1, step: 'start' }; g.tutCur = tutKey(g.tut); g.tutTrail.push(g.tutCur);
+    g.lookT = g.toggleT = 0;
+    g.frozen = true;   // 第一天：玩家动手之前时间不走
   }
   return g;
 }
@@ -116,19 +116,19 @@ function updateWalker(g, w, dt) {
   switch (w.phase) {
     case 'home':
       w.phase = 'out'; w.node = 1;
-      w.outAt = g.t; w.nearAt = null; w.seenAt = null; w.cueT = 0; w.mixed = false;
+      w.outAt = g.t; w.nearAt = null; w.seenAt = null; w.cueT = 0; w.mixed = false; w.reported = false; w.busy = false;
       w.wait = stepTime(g, w, 1);
       break;
 
     case 'out':
       // 假动作：走到一半直接回去
-      if (w.kind === 'boss' && (w.node === 2 || w.node === 3) && !lesson2(g) && g.rand() < (w.cfg.fake || 0)) {
+      if (w.kind === 'boss' && (w.node === 2 || w.node === 3) && g.rand() < (w.cfg.fake || 0)) {
         w.phase = 'return'; w.wait = returnStep(w);
         break;
       }
       if (w.node < 3) {
         w.node += 1;
-        if (w.node === 3) w.nearAt = g.t;
+        if (w.node === 3) { w.nearAt = g.t; w.busy = g.hands === 'keyboard' && g.lastToKeyboardStart < w.outAt; }   // 人还没出门就在工作：算不上应对
         w.wait = stepTime(g, w, w.node);
       } else if (inspects(w)) {
         w.node = 4; w.phase = 'inspect';
@@ -175,10 +175,13 @@ function checkHands(g, by) {
 }
 
 function catchPlayer(g, by) {
-  if (g.tea?.guided) { g.tea.guided = false; g.events.push({type:'tea-end',action:'caught'}); }
   g.state = 'caught';
   const why = caughtWhy(g, by);
   g.caught = { by, why, cue: caughtCue(g, by, why), snap: snapshot(g) };
+  // 埋点：这一趟是怎么被抓的（看过没有）
+  const w = g.walkers.find(x => x.kind === by), seen = by === 'juan' ? g.juan.seenAt != null : !!w && w.seenAt != null;
+  if (by === 'hr' || by === 'juan') { if (w) w.reported = true; g.events.push({ type: 'trip', who: by, action: 'caught-' + (seen ? 'look' : 'blind') }); }
+  if (by === 'boss' && g.dark && g.dark.on && !g.dark.reported) { g.dark.reported = true; g.events.push({ type: 'trip', who: 'dark', action: 'caught' }); }
   g.peek = null;
   g.events.push({ type: 'caught', by });
 }
@@ -220,13 +223,16 @@ function trackTrips(g, dt) {
   const j = g.juan;
   if (j && j.state !== 'seat' && g.peek === 'side' && j.seenAt == null) j.seenAt = g.t;
 }
-// 上完保洁的课以后，她第二次走过来：看过没有、切没切（只在上课的那一局记，另一个人的影子同时在就不记）
+// 每趟走完报一次玩家是怎么应对的（埋点 meet：app.js 只报每个人前几次见面，看玩家能不能自己摸出来）。
+// 保洁：look / blind（看没看前方）- work / keep（切没切）；mixed 和别人的影子叠在一起，切了也对。
+// HR：没抓到就是切了，look-work / blind-work；被抓在 catchPlayer 里报。busy：人出门前就在工作，不报
 function tripEnd(g, w) {
-  if (w.kind !== 'cleaner' || g.judged.cleaner == null || w.outAt === g.judged.cleaner || g.judged.cleaner2 || w.nearAt == null) return;
-  g.judged.cleaner2 = true;
-  if (w.mixed) return;
-  const look = w.seenAt != null ? 'look' : 'blind', work = g.lastToKeyboardStart >= w.nearAt ? 'work' : 'play';
-  g.events.push({ type: 'judge', what: 'cleaner-2', action: look + '-' + work });
+  if (w.reported || w.nearAt == null || w.kind === 'boss') return;   // 假出门没走近，不算一趟
+  w.reported = true;
+  if (w.busy) return;
+  const look = w.seenAt != null ? 'look' : 'blind';
+  const action = w.kind === 'cleaner' ? (w.mixed ? 'mixed' : look + '-' + (g.lastToKeyboardStart >= w.outAt ? 'work' : 'keep')) : look + '-work';
+  g.events.push({ type: 'trip', who: w.kind, action });
 }
 
 function snapshot(g) {
@@ -243,13 +249,15 @@ function snapshot(g) {
 function updateJuan(g, dt) {
   const j = g.juan;
   if (!j) return;
-  // 教学：等老板在屋里、你正在休息时才看第一眼，保证这一课上得成
-  if (j.state === 'seat' && g.tut && g.tut.step === 'wait-juan' && (g.boss.phase !== 'home' || g.hands !== 'phone')) return;
   j.t -= dt;
   if (j.t > 0) return;
   if (j.state === 'seat') { j.state = 'squint'; j.t = j.cfg.squint; g.stats.glances++; j.glanceAt = g.t; j.seenAt = null; }
   else if (j.state === 'squint') { j.state = 'stare'; j.t = j.cfg.stare; }
-  else { juanSeat(g); checkHands(g, 'juan'); }
+  else {
+    const busy = g.hands === 'keyboard' && g.lastToKeyboardStart < j.glanceAt, look = j.seenAt != null ? 'look' : 'blind';
+    juanSeat(g); checkHands(g, 'juan');
+    if (g.state === 'play' && !busy) g.events.push({ type: 'trip', who: 'juan', action: look + '-work' });
+  }
 }
 function juanSeat(g) { g.juan.state = 'seat'; g.juan.t = randRange(g, g.juan.cfg.interval); }
 
@@ -260,14 +268,15 @@ function updateDark(g, dt) {
   const d = g.dark;
   if (!d || d.done) return;
   if (!d.on) {
-    // 教学：等老板在屋里、你正在休息时才停电
-    if ((g.tea && (!g.tea.done || g.clock-g.tea.returned<10)) || g.t < g.dark.at || (g.tut && g.tut.step === 'wait-dark' && (g.boss.phase !== 'home' || g.hands !== 'phone'))) return;
+    if ((g.tea && (!g.tea.done || g.clock-g.tea.returned<10)) || g.t < g.dark.at) return;
     d.on = true; d.since = g.t;
     g.events.push({ type: 'dark' });
     toast(g, t('toast.dark', { n: g.lv.dark.dur }), 2.6);
   } else if (darkLeft(g) <= 0) {
     d.on = false; d.done = true;
     g.events.push({ type: 'light' });
+    // 停电这段看了几次前方（没有影子，只能自己看）
+    if (!d.reported) { d.reported = true; const n = d.looks || 0; g.events.push({ type: 'trip', who: 'dark', action: n === 0 ? 'look-0' : n <= 2 ? 'look-1-2' : 'look-3+' }); }
     toast(g, t('toast.light'), 1.8);
   }
 }
@@ -305,7 +314,7 @@ function updateTutorial(g) {
   // 通用：第一次操作手机的提示
   if (!g.hint && !g.frozen && g.act.hint && g.stats.inputs === 0 && g.hands === 'phone' && !g.peek) {
     if (g.act.input === 'hold') g.hint = { text: g.act.hint, target: 'phone' };
-    else if (g.t > 2) g.hint = { target: 'phone', quiet: true };
+    else if (g.t > 2 && g.lv.day <= 2) g.hint = { target: 'phone', quiet: true };   // 刷视频拿着就涨，第三天起不再提示去点（2026-12-07 用户定）
   }
 }
 
@@ -350,126 +359,8 @@ function tutorialStep(g) {
         if (handsSafe(g)) { tu.step = 'inspect'; tu.again = true; }
         else if (tu.t > C.TUT_WAIT || g.frozen) g.hint = { text: t('tut.1.shadow'), target: 'toggle' };
         break;
-
-      // 保洁（1.1 起第三天）：无字的课，设计文档 5.2d。影子来了 → 看前方 → 是她 → 接着玩 → 她走了 → 下一个影子是老板
-      case '2:wait-cleaner':
-        if (g.cleaner.phase === 'out' && g.cleaner.node === 3 && g.boss.node <= 1 && !(g.hr && g.hr.node >= 1)) {
-          tu.m0 = g.moyu;
-          if (g.cleaner.seenAt != null) carry(g, tu);   // 影子来之前就已经看到她了
-          else { tu.step = 'peek'; tu.t = 0; }
-        }
-        break;
-      case '2:peek':
-        // 放慢；1.5 秒没反应才伸手；伸手 3 秒后还没看就停住
-        g.frozen = tu.t > C.TUT_WAIT + 3;
-        if (g.peek === 'front') { tu.step = 'see'; tu.t = 0; g.frozen = false; }
-        else if (handsSafe(g)) { tu.step = 'dodged'; tu.t = 0; g.frozen = false; }
-        else if (tu.t > C.TUT_WAIT) g.hint = { target: 'front', quiet: true };
-        break;
-      case '2:dodged':   // 先躲了：没做错，带他看一眼
-        if (g.peek === 'front') { tu.step = 'see'; tu.t = 0; }
-        else if (tu.t > C.TUT_WAIT) g.hint = { target: 'front', quiet: true };
-        break;
-      case '2:see':      // 前方是她：绿框 + 手机 ✓，低头就接着玩
-        if (!g.peek) carry(g, tu);
-        break;
-      case '2:carry':
-        // 她等玩家在影子下点够 5 下（打小游戏按住 2 秒）才走
-        if (g.act.input === 'hold' ? tu.held >= 2 : g.stats.inputs - tu.n0 >= 5) {
-          tu.step = 'leave'; tu.t = 0; tu.gained = g.moyu - tu.m0;
-          g.cleaner.wait = 0;   // 拖完了，转身走
-          g.gainT = 9; gain(g, Math.max(0.1, tu.gained), true);
-        } else if (g.hands !== 'phone' && g.hands !== 'toPhone') g.hint = { target: 'toggle', quiet: true };
-        else if (g.hands === 'phone' && !g.peek && g.t - tu.lastIn > 1) g.hint = { target: 'phone', quiet: true };
-        break;
-      case '2:leave':    // 影子滑开、变淡，进度条闪绿
-        if (g.cleaner.node < 3 || g.cleaner.phase === 'home') { tu.step = 'wait-boss'; tu.t = 0; g.judged.cleaner = g.cleaner.outAt; }
-        break;
-      case '2:wait-boss':
-        if (g.boss.phase === 'out' && g.boss.node === 3) {
-          if (handsSafe(g)) { endLesson2(g, 'blind-work'); break; }
-          if (g.cleaner.node <= 1 && !(g.hr && g.hr.node >= 1)) { tu.step = 'boss'; tu.t = 0; }
-        }
-        break;
-      case '2:boss':     // 一模一样的影子，这次是老板：放慢，看了就留住画面
-        g.frozen = !handsSafe(g) && g.boss.wait < g.act.retract + 0.3;
-        if (handsSafe(g)) endLesson2(g, tu.hinted ? 'after-hint' : 'blind-work');
-        else if (g.peek === 'front') { tu.step = 'boss-seen'; tu.t = 0; g.frozen = true; }
-        else if (tu.t > C.TUT_WAIT || g.frozen) { g.hint = { target: 'front', quiet: true }; tu.hinted = true; }
-        break;
-      case '2:boss-seen':
-        if (handsSafe(g)) endLesson2(g, tu.hinted ? 'after-hint' : 'look-work');
-        else if (tu.t > 0.8) { g.hint = { target: 'toggle', quiet: true }; tu.hinted = true; }
-        break;
-
-      // 周三：同事随机看你
-      case '3:wait-juan':
-        if (g.juan.state === 'squint') { tu.step = 'peek'; g.frozen = true; }
-        break;
-      case '3:peek':
-        if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
-        else if (g.peek === 'side') tu.step = 'switch';
-        else g.hint = { text: t('tut.3.peek'), target: 'side' };
-        break;
-      case '3:switch':
-        if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
-        else g.hint = { text: t('tut.3.switch'), target: 'toggle' };
-        break;
-      case '3:wait':
-        if (g.juan.state === 'seat') { g.tut = null; toast(g, t('toast.tut.juan'), 3.5); }
-        else if (g.hands === 'keyboard') g.hint = { text: t('tut.3.wait'), target: null };
-        break;
-
-      // 周四：HR 从身后来
-      case '4:wait-hr':
-        if (g.hr.phase === 'out' && g.hr.node === 3 && g.boss.phase === 'home') { tu.step = 'peek'; g.frozen = true; }
-        break;
-      case '4:peek':
-        if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
-        else if (g.peek === 'back') tu.step = 'switch';
-        else g.hint = { text: t('tut.4.peek'), target: 'back' };
-        break;
-      case '4:switch':
-        if (handsSafe(g)) { tu.step = 'wait'; g.frozen = false; }
-        else g.hint = { text: t('tut.4.switch'), target: 'toggle' };
-        break;
-      case '4:wait':
-        if (g.hr.phase === 'home') g.tut = null;
-        else if (g.hands === 'keyboard') g.hint = { text: t('tut.4.wait'), target: null };
-        break;
-
-      // 周五：停电
-      case '5:wait-dark':
-        if (isDark(g)) { tu.step = 'peek'; g.frozen = true; }
-        break;
-      case '5:peek':
-        if (handsSafe(g)) { g.tut = null; g.frozen = false; }
-        else if (g.peek === 'front') tu.step = 'release';
-        else g.hint = { text: t('tut.5.peek'), target: 'front' };
-        break;
-      case '5:release':
-        if (handsSafe(g) || !g.peek) { g.tut = null; g.frozen = false; toast(g, t('toast.tut.dark'), 3); }
-        else g.hint = { text: t('tut.5.release'), target: null };
-        break;
     }
   }
-}
-
-function carry(g, tu) { tu.step = 'carry'; tu.t = 0; tu.n0 = g.stats.inputs; tu.held = 0; tu.lastIn = g.t; }
-function endLesson2(g, action) {
-  g.events.push({ type: 'judge', what: 'cleaner-lesson-boss', action });
-  g.tut = null; g.frozen = false;
-}
-// 上课时只有今天的新人在动，其他人原地等（规则 3）；时钟只在手机拿在手上时走
-function lesson2(g) { return g.tut && g.tut.day === 2 && g.tut.step; }
-const L2_ALL = { peek: 1, dodged: 1, see: 1, carry: 1 }, L2_CLOCK = { peek: 1, dodged: 1, see: 1, carry: 1, leave: 1 };
-function holds(g, w) {
-  const s = lesson2(g);
-  if (!s) return false;
-  if (L2_ALL[s]) return true;
-  if (s === 'leave') return w.kind !== 'cleaner';
-  if (s === 'boss' || s === 'boss-seen') return w.kind !== 'boss';
-  return false;
 }
 
 // ---------- 每帧 ----------
@@ -490,7 +381,7 @@ function update(g, dt) {
   if (g.brokenT > 0) g.brokenT -= dt;
   if (g.peek) {
     g.peekT += dt;
-    if (g.peekUp && !lookHeld(g) && g.peekT >= (g.frozen ? C.TAP_LOOK_TUT : lesson2(g) === 'see' ? C.TUT_SEE : C.TAP_LOOK)) g.peek = null;
+    if (g.peekUp && !lookHeld(g) && g.peekT >= (g.frozen ? C.TAP_LOOK_TUT : C.TAP_LOOK)) g.peek = null;
   }
   g.gainT += dt;
   for (const p of g.pops) p.t += dt;
@@ -507,18 +398,11 @@ function update(g, dt) {
   if (tea?.active && g.t >= tea.start + 20) {
     tea.active = false; tea.done = true; tea.returned = g.clock;
     for (const w of [g.boss,g.hr].filter(Boolean)) w.wait = 0;
-    tea.guided = g.teaLesson && g.hands === 'phone';
-    if (!tea.guided) g.events.push({type:'tea-end',action:g.hands === 'phone' ? 'phone' : 'self'});
+    // 下午茶结束时不放慢、不伸手（2026-12-07 起只有第一天老板有课），只记玩家当时手里拿的是什么
+    g.events.push({type:'tea-end',action:g.hands === 'phone' ? 'phone' : 'self'});
   }
-  if (tea?.guided) {
-    if (g.hands !== 'phone') {
-      g.events.push({type:'tea-end',action:g.clock-tea.returned >= 1.5 ? 'after-hint' : 'self'}); tea.guided = false;
-    } else dt *= 0.35;
-  }
-  const s2 = lesson2(g);
-  if ((g.tut && g.tut.day === 1 && g.tut.step === 'dodge') || s2 === 'peek' || s2 === 'dodged' || s2 === 'boss') dt *= C.TUT_SLOW;
-  g.t += L2_CLOCK[s2] && (g.hands !== 'phone' || g.peek) ? 0 : dt;
-  if (s2 === 'carry' && g.holding && !g.peek) g.tut.held += dt;
+  if (g.tut && g.tut.step === 'dodge') dt *= C.TUT_SLOW;
+  g.t += dt;
   if (g.hands === 'phone' && !g.peek) {
     g.phoneT = (g.phoneT || 0) + dt;   // 拿着手机的总秒数（调试面板算平均点击速度用）
     if (g.act.perSec) g.moyu += g.act.perSec * dt;   // 刷视频：拿着手机看就自动涨，点屏幕再额外加
@@ -535,7 +419,7 @@ function update(g, dt) {
     if (busy) g.moyuSeconds += dt;
   }
   for (const w of g.walkers) {
-    if ((tea?.active && w.kind !== 'cleaner') || holds(g, w)) continue;
+    if (tea?.active && w.kind !== 'cleaner') continue;
     const quick = w.kind === 'boss' && w.phase === 'inspect' && g.tut && g.tut.day === 1 && g.tut.step === 'inspect';
     updateWalker(g, w, quick ? dt * C.TUT_INSPECT : dt);
     if (g.state !== 'play') return;
@@ -587,7 +471,7 @@ function toggleHands(g) {
     breakRound(g);
     // 被保洁阿姨吓到了
     const c = g.cleaner;
-    if (c && c.node === 3 && g.boss.node <= 1 && !(g.hr && g.hr.node >= 3) && !lesson2(g)) {
+    if (c && c.node === 3 && g.boss.node <= 1 && !(g.hr && g.hr.node >= 3)) {
       g.falseAlarmT = 1.8; g.stats.falseAlarms++;
       g.events.push({ type: 'praise' });
     }
@@ -599,12 +483,17 @@ function toggleHands(g) {
 
 function startPeek(g, dir) {
   if (g.state !== 'play' || g.lv.peeks.indexOf(dir) < 0 || !shows(g, 'look')) return;
-  if (g.peek !== dir) { g.stats.peeks++; g.events.push({ type: 'peek' }); }
+  if (g.peek !== dir) {
+    g.stats.peeks++; g.stats.looks[dir]++;
+    if (g.stats.firstLook[dir] == null) g.stats.firstLook[dir] = g.t;
+    if (isDark(g) && dir === 'front') g.dark.looks = (g.dark.looks || 0) + 1;
+    g.events.push({ type: 'peek' });
+  }
   g.peek = dir; g.peekT = 0; g.peekUp = false;
   breakRound(g);
 }
 // 教学里看到人以后：画面一直留着，等玩家点「切回工作」，松手不会退回去
-function lookHeld(g) { return !!g.tut && g.frozen && (g.tut.step === 'switch' || g.tut.step === 'boss-seen'); }
+function lookHeld(g) { return !!g.tut && g.frozen && g.tut.step === 'switch'; }
 // 松开「看」。轻点一下（按得很短）也能看清：画面多留一会儿，再点别的地方马上收起。不给 dir = 强制收起
 function endPeek(g, dir) {
   if (dir && g.peek !== dir) return;
@@ -666,5 +555,5 @@ function revive(g) {
 
 export const Game = {
   create, update, toggleHands, startPeek, endPeek, phoneInput, revive,
-  shows, returnStep, lesson2, shadowLevel, reflectLevel, isDark, darkLeft, daySeconds, stars, handsSafe, tapsPerSecond,
+  shows, returnStep, shadowLevel, reflectLevel, isDark, darkLeft, daySeconds, stars, handsSafe, tapsPerSecond,
 };

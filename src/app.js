@@ -1,6 +1,6 @@
 // 熬到六点 —— 流程、输入、存档（Phaser 版；原 js/main.js 的逻辑原样搬过来）
 // 老板键已移除：手机上切到别的应用游戏就会自动暂停，效果一样，而且双指老板键容易误触。
-import { CONFIG as C, LEVELS, DAYS_PER_PAGE } from './logic/config.js';
+import { CONFIG as C, LEVELS, DAYS_PER_PAGE, KEYS } from './logic/config.js';
 import { Game as G } from './logic/game.js';
 import { itemById, purchase } from './logic/decor.js';
 import * as R from './ui/render.js';
@@ -14,7 +14,7 @@ import { track } from './analytics.js';
 import { portal, DEBUG, readSave, persistSave, setPlaying, commercialBreak, rewardedBreak, FEATURES } from './platform.js';
 import { initSound, unlockSound, playSound, muteSound, pauseSound, soundState } from './sound.js';
 function defaultSave() {
-  return { owned: {}, equip: {}, shopSeen: {}, clipsSeen: {}, wish: null, unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, started: {}, records: {}, coins: 0, salary: 0, sound: true };
+  return { owned: {}, equip: {}, shopSeen: {}, clipsSeen: {}, wish: null, unlocked: 1, stars: {}, cleared: {}, tutSeen: {}, started: {}, tries: {}, met: {}, records: {}, coins: 0, salary: 0, sound: true };
 }
 function loadSave() {
   try {
@@ -30,11 +30,18 @@ function loadSave() {
       if (!s.order3) { delete s.tutSeen[3]; s.order3 = 1; }
       // 1.1 起记每天第一次开始（埋点按存档算人数用）：已经解锁到后面的天，前面的肯定开始过
       if (!s.order4) { for (let d = 1; d < s.unlocked; d++) s.started[d] = true; s.order4 = 1; }
+      // 2026-12-07 第二天换回保洁、HR 挪到第三天：这两天的课按新内容重上一次
+      if (!s.order5) { delete s.tutSeen[2]; delete s.tutSeen[3]; s.order5 = 1; }
+      // 2026-12-07 第 2–5 天不再上课：meet 埋点只算新玩家，上过那一天的课或过了那一天的老玩家不算"第一次见面"
+      if (!s.order6) { for (const [who, day] of Object.entries(MEET_DAY)) if (s.tutSeen[day] || s.cleared[day]) s.met[who] = MEET_MAX; s.order6 = 1; }
       return s;
     }
   } catch (e) { /* 隐私模式等情况读不到，直接用默认 */ }
   return defaultSave();
 }
+
+// 每个人第一次出场在第几天；meet 埋点报每份存档前几次见面
+const MEET_DAY = { cleaner: 2, hr: 3, juan: 4, dark: 5 }, MEET_MAX = 5;
 
 function inRect(p, r) { return p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h; }
 
@@ -78,8 +85,8 @@ export function createApp(scene, P) {
     if (lv.activities.indexOf(app.activity) < 0) app.activity = lv.activities[0];
     app.screen = 'intro'; app.overlay = null;
   }
-  // 开场说明页没人看（2026-12-04 用户定去掉）：点某一天、点"下一天"直接开玩，开局在画面上方亮 2 秒今天的主角。
-  // 新角色、新事件靠局里的无字课教；休息方式在日历页选，记在存档里
+  // 开场说明页没人看（2026-12-04 用户定去掉）：点某一天、点"下一天"直接开玩，开局在画面上方亮出今天的主角，再缩进对应的"看"按钮。
+  // 只有第一天老板有课，其余的人让玩家自己摸索（2026-12-07 用户定）；休息方式在日历页选，记在存档里
   function playDay(i) {
     app.levelIndex = i;
     const lv = curLevel();
@@ -92,9 +99,9 @@ export function createApp(scene, P) {
     app.game = G.create(app.levelIndex, { activity: app.activity, tutorial: replayTutorial || !save.tutSeen[lv.day], seed: app.seed });
     app.game.equip = {...save.equip,day:lv.day};
     app.game.petOffset = lv.day > 10 ? (lv.day-10)*2 : 0;
-    app.game.teaLesson = !save.teaLearned;
     if ([7,10].includes(lv.day) && !save.started[lv.day]) track.event('news','day-' + lv.day,'reached');
-    track.begin(app.game, !save.started[lv.day], () => { save.started[lv.day] = true; writeSave(); });
+    const tryNo = (save.tries[lv.day] || 0) + 1;
+    track.begin(app.game, !save.started[lv.day], () => { save.started[lv.day] = true; writeSave(); }, tryNo, () => { save.tries[lv.day] = tryNo; writeSave(); });
     app.screen = 'play'; app.overlay = null; app.ui.dragOverToggle = false; app.cheer = null; app.opening = null;
   }
   function goResult() {
@@ -123,6 +130,7 @@ export function createApp(scene, P) {
     app.preview = null;
     app.screen = 'result';
     track.result(win, stars, firstClear);
+    track.shown(win ? 'win' : 'short');
     track.see('result', [app.result.hasNext ? ['button', 'result-next'] : ['button', 'result-again'], ...(FEATURES.rewardedRevive && coins > 0 ? [['rewarded', 'doubleCoins']] : [])]);
     playSound(win ? 'win' : 'lazy');
   }
@@ -194,6 +202,12 @@ export function createApp(scene, P) {
     if (adPending) return;
     if (id === 'secret') { secretTap(); return; }   // 暗门：不出声、不埋点
     if (id !== 'sound') playSound('tap');
+    // 结算 / 被抓页上做了什么（after 埋点）
+    if (app.screen === 'result' || (app.screen === 'play' && app.game && app.game.state === 'caught')) {
+      const final = { next: 'next', retry: 'again', menu: 'menu', revive: 'revive' }[id];
+      const other = { doubleCoins: 'double', shop: 'shop', unlockAsk: 'unlock-all' }[id] || (id.indexOf('buyNow:') === 0 ? 'buy' : null);
+      if (final) track.chose(final, true); else if (other) track.chose(other, false);
+    }
     if (id === 'revive' || id === 'doubleCoins') track.interact('rewarded', id);
     else if (id === 'next') track.interact('button', 'result-next');
     else if (id === 'retry') track.interact('button', app.screen === 'result' ? 'result-again' : 'caught-retry');
@@ -207,7 +221,7 @@ export function createApp(scene, P) {
     if (id === 'unlockNoop') return;
     if (id === 'unlockBuy') {
       const price = C.UNLOCK_ALL_PRICE;
-      if (save.coins < price) { flash(t('unlockAll.short', { n: price - save.coins })); return; }
+      if (save.coins < price) { flash(t('unlockAll.short', { n: price - save.coins })); app.deny = { id, at: app.time }; return; }
       save.coins -= price; save.owned.unlockAll = true;
       track.event('unlock-all', 'buy', 'day-' + save.unlocked);
       unlockAll(); return;
@@ -230,7 +244,7 @@ export function createApp(scene, P) {
       if (id.startsWith('buyNow:')) app.preview = id.slice(7);
       const i = itemById[app.preview];
       if (!i || i.day > save.unlocked) return;
-      if (!save.owned[i.id] && save.coins < i.price) { save.wish = i.id; writeSave(); return; }
+      if (!save.owned[i.id] && save.coins < i.price) { save.wish = i.id; writeSave(); app.deny = { id, at: app.time }; return; }   // 钱不够：按钮抖一下
       const first = !Object.keys(save.owned).length, fresh = !save.owned[i.id];
       if (purchase(save, i.id)) {
         if (fresh) track.event('shop-buy',i.id,'day-' + save.unlocked);
@@ -253,6 +267,7 @@ export function createApp(scene, P) {
         if (!completed) { flash(t('ending.noReward')); break; }
         if (app.result !== result || app.screen !== 'result' || result.coinsDoubled) break;
         save.coins += result.coins;
+        result.coinFrom = result.coins; result.coinAt = app.time;   // 结算页从原来的数接着往上数
         result.coins *= 2;
         result.coinsDoubled = true;
         track.event('coins','double','watched');
@@ -354,28 +369,30 @@ export function createApp(scene, P) {
     }
   }
 
-  // ---------- 键盘（电脑上调试用） ----------
-  const KEY_PEEK = { ArrowUp: 'front', KeyW: 'front', ArrowRight: 'side', KeyD: 'side', ArrowLeft: 'back', KeyA: 'back' };
-  const KEY_PHONE = { KeyS: 1, Enter: 1, ArrowDown: 1 };
+  // ---------- 键盘（Poki 电脑、微信 PC 版）：键位见 config.js KEYS ----------
+  const KEY_OF = {};
+  for (const [act, codes] of Object.entries(KEYS)) for (const c of codes) KEY_OF[c] = act;
+  const PEEKS = { front: 1, side: 1, back: 1 };
   window.addEventListener('keydown', e => {
     if (salaryEl?.classList.contains('show')) return;
-    const g = app.game;
-    if (KEY_PEEK[e.code] || e.code === 'Space') e.preventDefault();
-    if (e.repeat || adPending) return;
+    const g = app.game, act = KEY_OF[e.code];
+    if (act && act !== 'pause') e.preventDefault();
+    if (e.repeat || adPending || !act) return;
     unlockSound();
-    if (KEY_PEEK[e.code] || KEY_PHONE[e.code] || e.code === 'Space') app.kbd = true;
-    if ((e.code === 'Escape' || e.code === 'KeyP') && app.overlay === 'pause') { onButton('resume'); return; }
+    if (act !== 'pause') app.kbd = true;
+    if (act === 'pause' && app.overlay === 'pause') { onButton('resume'); return; }
     if (app.screen !== 'play' || app.overlay || !g) return;
-    if (e.code === 'Escape' || e.code === 'KeyP') { onButton('pause'); return; }
+    if (act === 'pause') { onButton('pause'); return; }
     if (g.state !== 'play') return;
-    if (KEY_PEEK[e.code]) G.startPeek(g, KEY_PEEK[e.code]);
-    else if (e.code === 'Space') G.toggleHands(g);
-    else if (KEY_PHONE[e.code]) G.phoneInput(g, g.act.input === 'hold' ? 'holdStart' : 'tap');
+    if (PEEKS[act]) G.startPeek(g, act);
+    else if (act === 'toggle') G.toggleHands(g);
+    else if (act === 'phone') G.phoneInput(g, g.act.input === 'hold' ? 'holdStart' : 'tap');
   });
   window.addEventListener('keyup', e => {
-    const g = app.game;
-    if (g && KEY_PEEK[e.code]) G.endPeek(g, KEY_PEEK[e.code]);
-    if (g && KEY_PHONE[e.code] && g.act.input === 'hold') G.phoneInput(g, 'holdEnd');
+    const g = app.game, act = KEY_OF[e.code];
+    if (!g || !act) return;
+    if (PEEKS[act]) G.endPeek(g, act);
+    if (act === 'phone' && g.act.input === 'hold') G.phoneInput(g, 'holdEnd');
   });
 
   // ---------- 切到后台自动暂停，回来倒计时 ----------
@@ -396,12 +413,15 @@ export function createApp(scene, P) {
   function processEvents(g) {
     for (const ev of g.events) {
       if (ev.type === 'tea-start') track.event('event','tea','seen');
-      else if (ev.type === 'tea-end') { track.event('tea','end',ev.action); save.teaLearned = true; writeSave(); }
+      else if (ev.type === 'tea-end') track.event('tea','end',ev.action);
       else if (ev.type === 'arrive') playSound(ev.who === 'hr' ? 'heels' : 'near');
       else if (ev.type === 'work' || ev.type === 'rest' || ev.type === 'peek') playSound('tap');   // 切换、看一眼：普通按钮声
       else if (ev.type === 'caught') { app.caughtT = 0; track.caught(ev.by); playSound('caught'); }
       else if (ev.type === 'star') { track.star(ev.n); app.cheer = { t: 0, stars: ev.n, text: t('toast.star.' + ev.n) }; playSound('star', { rate: [1, 1, 1.122, 1.26][ev.n] }); }
-      else if (ev.type === 'judge') track.event('judge', ev.what, ev.action);   // 教学后第二次遇到：看懂没有
+      else if (ev.type === 'trip') {   // 和保洁 / HR / 同事 / 停电的前几次见面：自己摸出来没有
+        const n = (save.met[ev.who] || 0) + 1;
+        if (n <= MEET_MAX) { save.met[ev.who] = n; writeSave(); track.meet(ev.who, n, ev.action); }
+      }
       else if (ev.type === 'dodged') { app.cheer = { t: 0, stars: 0, text: t('toast.dodged') }; playSound('star'); }
       else playSound(ev.type);
     }
@@ -420,6 +440,7 @@ export function createApp(scene, P) {
     track.frame(playing, g.tutEnabled && !save.tutSeen[g.lv.day]);
     if (g.state === 'caught' && !app.overlay) {
       app.caughtT += dt;
+      if (app.caughtT >= 1.1) track.shown('caught');
       if (app.caughtT >= 1.1) track.see('caught' + g.reviveUsed, [['button', 'caught-retry'], ...(FEATURES.rewardedRevive && !g.reviveUsed ? [['rewarded', 'revive']] : [])]);
     }
     if (app.overlay === 'countdown') {
@@ -465,17 +486,21 @@ export function createApp(scene, P) {
       case 'settings': R.drawSettings(P, app, save, d); break;
       case 'rank': R.drawRank(P, app, save, d); break;
       case 'menu': R.drawMenu(P, app, save, d); if (app.overlay === 'unlockAll') R.drawUnlockAll(P, app, save, d); break;
-      case 'intro': R.drawIntro(P, app, curLevel(), app.activity, d, app.levelIndex < 5 && save.tutSeen[app.levelIndex + 1]); break;
+      case 'intro': R.drawIntro(P, app, curLevel(), app.activity, d, app.levelIndex === 0 && save.tutSeen[1]); break;
       case 'play':
-        R.drawPlay(P, app, app.game, d, app.time);
+      {
+        // 被抓的一瞬间画面左右一震（只是画面，不震手机）
+        const sh = app.game.state === 'caught' ? R.shake(app.caughtT, 14, 0.4, 50) : 0, dv = sh ? { ...d, ox: d.ox + sh } : d;
+        R.drawPlay(P, app, app.game, dv, app.time);
         // 先定格一拍：看清是哪一刻、手机还在手上，再出结算
-        if (app.game.state === 'caught') { if (app.caughtT < 1.1) R.drawCaughtFreeze(P, app, app.game, d); else R.drawCaught(P, app, app.game, d); }
+        if (app.game.state === 'caught') { if (app.caughtT < 1.1) R.drawCaughtFreeze(P, app, app.game, dv); else R.drawCaught(P, app, app.game, d); }
         if (app.overlay === 'pause' || app.overlay === 'hidden') R.drawPause(P, app, d);
         if (app.overlay === 'countdown') R.drawCountdown(P, Math.ceil(app.countdown), d);
         if (app.opening != null && app.game.state === 'play') R.drawOpening(P, app.game, d, app.opening);
         break;
+      }
       case 'shop': R.drawShop(P, app, save, d); break;
-      case 'result': R.drawResult(P, app, app.result, save, d, app.time); break;
+      case 'result': R.drawResult(P, app, app.result, save, d, app.time); if (app.overlay === 'unlockAll') R.drawUnlockAll(P, app, save, d); break;
     }
     R.drawPressed(P, app);
     if (app.flash) drawFlash(d);
@@ -515,7 +540,7 @@ export function createApp(scene, P) {
   }
 
   if (DEBUG) window.__MY = {
-    app, G,
+    app, G, scene,
     get save() { return save; },
     tick, draw, onButton, sound: soundState,
     // 当前游戏画面的布局，以及逻辑坐标 → 网页坐标的换算（测试点击用）

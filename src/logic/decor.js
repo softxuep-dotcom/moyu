@@ -7,7 +7,7 @@ const rows = [
 ];
 export const catalog = rows.map(([id, slot, price, day, color]) => ({ id, slot, price, day, color }));
 export const itemById = Object.fromEntries(catalog.map(item => [item.id, item]));
-export const teaDays = [7,11,15,20,24,29,33,36];
+export const teaDays = [7,11,15,20,24,29,33]; // 第 36 天是最后一关，不放茶歇
 export const decorPath = id => 'assets/decor-' + id + '.png';
 export const petVideos = [0,1,2].map(i => 'assets/pet-' + i + '.jpg');
 export function recommend(save) {

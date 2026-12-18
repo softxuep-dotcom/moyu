@@ -1,5 +1,13 @@
 // Português do Brasil (Poki). Tom de bate-papo, com “você”; adaptado, não traduzido palavra por palavra.
 export default {
+  'ending.adUnavailable': 'Anúncio indisponível. Tente mais tarde.',
+  'toast.cleaner': 'É a moça da limpeza! +{n}',
+  'choice.new': 'Novo modo',
+  'choice.title': '{day} · Escolha um modo',
+  'choice.video': 'Toque para pontuar',
+  'choice.game': 'Segure por {s} s',
+  'ending.clutch': 'Escapadas: {n}',
+  'ending.dare': 'Bônus de risco +{n}',
   'ending.double': 'Ver anúncio\nMoedas ×2', 'ending.noReward': 'O anúncio não terminou. Sem recompensa.',
   'ending.caught': 'Pego no flagra!', 'ending.unlock': 'Próximo item da mesa',
   'ending.win': 'Fim do expediente!',
@@ -54,6 +62,7 @@ export default {
 
   'toast.hr.leave': 'O RH sorri e vai embora', 'toast.boss.leave': 'O chefe vê você trabalhando e vai embora', 'toast.close': 'Essa foi por pouco!',
   'toast.dark': 'Apagão! A luz volta em {n} segundos', 'toast.light': 'A luz voltou!',
+  'toast.clutch': 'Por um triz! +{n}', 'toast.rush': 'O chefe foi embora! Manda ver!',
   'toast.dodged': 'Escapou!', 'toast.star.1': 'Meta batida!', 'toast.star.2': 'Duas estrelas!', 'toast.star.3': 'Três estrelas!',
   'toast.revive.juan': '“Era pesquisa!” Ele dá de ombros e volta', 'toast.revive.hr': '“Era pesquisa!” O RH deixa passar', 'toast.revive.boss': '“Era pesquisa!” O chefe deixa passar',
 

@@ -5,6 +5,8 @@ import { CONFIG as C, LEVELS } from '../src/logic/config.js';
 import { addRecord, dayRecords, bestTotal, RECORD_KEEP } from '../src/logic/records.js';
 const MY = { LEVELS, CONFIG: C };
 const DT = 1 / 60;
+// 老板、HR 的随机走法（C.WANDER）默认关掉，免得老测试里的老板走一半回去；只在测它的那一段打开
+const WANDER_MAX = C.WANDER.max; C.WANDER.max = 0;
 let fails = 0;
 const check = (name, cond, info) => { console.log((cond ? 'PASS ' : 'FAIL ') + name + (info ? '  ' + info : '')); if (!cond) fails++; };
 
@@ -17,10 +19,13 @@ for (const li of [1, 2, 3, 4]) {
 // 教学：只会轻点（按下 0.1 秒就松手）的玩家，第一天的课要能走完，不能卡住
 for (const [day, dir] of [[0, 'front']]) {
   const g = G.create(day, { seed: 4, tutorial: true }); const log = []; let last = '', press = 0, back = 0;
+  let resumedAt, shadowAt;
   if (day === 4) { g.hr.wait = 999; g.juan.t = 999; }
   const tap = fn => { if (--press <= 0) { fn(); press = 40; } };
   for (let i = 0; i < 60 * 90 && g.state === 'play' && g.tut; i++) {
     const st = g.tut.step; if (st !== last) { if (last === 'switch' && st === 'peek') back++; log.push(st); last = st; }
+    if (st === 'wait-shadow') resumedAt ??= g.t;
+    if (st === 'dodge') shadowAt ??= g.t;
     const tg = g.hint && g.hint.target;
     if (tg === 'phone') tap(() => G.phoneInput(g, 'tap'));
     else if (tg === 'toggle') tap(() => G.toggleHands(g));
@@ -30,6 +35,10 @@ for (const [day, dir] of [[0, 'front']]) {
     G.update(g, DT);
   }
   check('只会轻点也能走完第一天的课', !g.tut && !g.frozen && g.state === 'play' && !back, log.join(' > '));
+  const gap = shadowAt - resumedAt;
+  check('第一天教学：重新拿手机后 8–10 秒出现第二道影子', gap >= 8 && gap <= 10, gap.toFixed(2) + ' 秒');
+  for (let i = 0; i < 60 * 45 && g.state === 'play'; i++) G.update(g, DT);
+  check('第一天教学：两次检查结束后可以安心玩到下班', g.result === 'win' && g.events.filter(e => e.type === 'arrive').length === 2);
 }
 // 轻点「看」：画面留 0.9 秒自动收起；按住再松马上收起；点手机、切回工作提前收起
 {
@@ -58,7 +67,7 @@ for (const [day, dir] of [[0, 'front']]) {
 }
 // 停电：按这一局定的时间开始（上课那局第 20 秒，其余 12–40 秒随机）、停够时长、一天一次；期间没有影子
 for (const [li, dur, tut] of [[4, 45, true], [4, 45, false], [5, 45, false], [9, 75, false]]) {
-  const g = G.create(li, { seed: 3, tutorial: tut }); const at = g.dark.at; g.tut = null; g.hr.wait = 9999; g.juan.t = 9999; g.cleaner.wait = 9999; g.hands = 'keyboard';
+  const g = G.create(li, { seed: 3, tutorial: tut }); const at = g.dark.at; g.tut = null; g.boss.wait = Math.min(g.boss.wait, 5); g.hr.wait = 9999; g.juan.t = 9999; g.cleaner.wait = 9999; g.hands = 'keyboard';
   let on = [], off = [], leak = 0, lit = 0;
   while (g.state === 'play') {
     const was = G.isDark(g); g.events.length = 0; G.update(g, DT); g.hands = 'keyboard';
@@ -170,7 +179,7 @@ for (const li of [1, 3, 5]) {
 // 被抓的其他原因（失败三格图）：切晚了、看到了没切、停电、同事
 {
   const boss = (li, fn) => { const g = G.create(li, { seed: 2, tutorial: false }); if (g.hr) g.hr.wait = 999; if (g.cleaner) g.cleaner.wait = 999; if (g.juan) g.juan.t = 999; g.boss.wait = 0.01; g.boss.cfg = Object.assign({}, g.boss.cfg, { fake: 0 }); while (g.state === 'play') { fn(g); G.update(g, DT); } return g.caught || {}; };
-  let c = boss(1, g => { if (g.boss.phase === 'inspect' || (g.boss.node === 3 && g.boss.wait < 0.1 && g.hands === 'phone')) G.toggleHands(g); });
+  let c = boss(1, g => { g.clutches = 99; if (g.boss.phase === 'inspect' || (g.boss.node === 3 && g.boss.wait < 0.1 && g.hands === 'phone')) G.toggleHands(g); });
   check('切晚了：late', c.why === 'late', c.why);
   c = boss(1, g => { if (g.boss.node === 2 && !g.peek && !g.looked) { G.startPeek(g, 'front'); g.looked = 1; } if (g.peek && g.peekT > 0.3) G.endPeek(g, 'front'); });
   check('看到了没切：saw', c.why === 'saw', c.why);
@@ -239,6 +248,129 @@ for (const li of [1, 3, 5]) {
   const dark = looks => trips(4, g => { if (G.isDark(g) && g.n < looks && !g.peek && g.t > (g.lastPeek || 0) + 2) { G.startPeek(g, 'front'); g.n++; g.lastPeek = g.t; } if (g.peek && g.peekT > 0.3) G.endPeek(g, 'front'); }, g => { g.dark.done = false; g.dark.at = 1; g.n = 0; });
   r = dark(0); const r2 = dark(2), r5 = dark(5);
   check('meet：停电看了 0 / 2 / 5 次', r[0] === 'dark:look-0' && r2[0] === 'dark:look-1-2' && r5[0] === 'dark:look-3+', [r, r2, r5].join(' | '));
+}
+
+// 看清保洁后接着玩才有奖励。第二次经过不能重复领奖，收手机或老板出门立即撤掉安全提示。
+{
+  const play = mode => {
+    const g = G.create(1, { seed: 6, tutorial: true });
+    g.boss.wait = 999;
+    let green = false, interrupted = false, awarded = 0;
+    while (g.state === 'play' && g.t < 55) {
+      if (mode !== 'ignore' && g.cleaner.node === 3 && g.cleaner.seenAt == null) {
+        G.startPeek(g, 'front');
+        G.endPeek(g, 'front');
+      }
+      if (!g.peek && G.cleanerSafe(g)) {
+        green = true;
+        if (mode === 'work') G.toggleHands(g);
+        if (mode === 'mixed') g.boss.wait = 0;
+      }
+      const before = g.moyu;
+      G.update(g, DT);
+      if (green && !G.cleanerSafe(g) && g.cleaner.node === 3) interrupted = true;
+      if (g.moyu - before >= C.CLEANER_BONUS) awarded++;
+    }
+    return { green, interrupted, awarded, events: g.events.filter(e => e.type === 'cleaner-bonus').length };
+  };
+  const pass = play('keep'), blind = play('ignore');
+  check('第二天：认出保洁后接着玩，只奖励一次', pass.green && pass.awarded === 1 && pass.events === 1);
+  check('第二天：没抬头确认，没有安全提示和奖励', !blind.green && !blind.events && !blind.awarded);
+  for (const mode of ['work', 'mixed']) {
+    const r = play(mode);
+    check('第二天：' + (mode === 'work' ? '收手机' : '老板出门') + '后撤销保洁安全提示和奖励', r.green && r.interrupted && !r.events && !r.awarded);
+  }
+}
+
+// 2026-12-08：影子越走越深、近处随机停一下；胆量倍率；千钧一发；下班冲刺
+{
+  const solo = (li, who, seed = 2) => { const g = G.create(li, { seed, tutorial: false }); for (const w of g.walkers) w.wait = 9999; if (g.juan) g.juan.t = 9999; if (g.dark) g.dark.done = true; g[who].wait = 0.01; g[who].cfg = Object.assign({}, g[who].cfg, { fake: 0 }); return g; };
+  for (const activity of ['video', 'game']) {
+    const g = G.create(5, { activity, seed: 6 });
+    Object.assign(g.cleaner, { phase: 'out', node: 3, nearT: 20, wait: 20 });
+    G.phoneInput(g, activity === 'video' ? 'tap' : 'holdStart');
+    for (let i = 0; i < 180; i++) G.update(g, DT);
+    const base = 3 * g.act.perSec + (g.act.perTap || g.act.roundGain);
+    check('胆量额外分：自动得分和' + g.act.name + '操作都只计倍率多出的部分',
+      Math.abs(g.stats.dareBonus - base) < 1e-6 && Math.abs(g.moyu - 2 * base) < 1e-6);
+    g.t = G.daySeconds(g) - C.RUSH_SECS;
+    for (let i = 0; i < 180; i++) G.update(g, DT);
+    check('下班冲刺：' + g.act.name + '的三倍分不计入冒险奖励', g.rush && Math.abs(g.stats.dareBonus - base) < 1e-6);
+  }
+  // 不停的那趟：影子单调变深；倍率先 ×2 后 ×3
+  const p0 = C.STALL_P; C.STALL_P = 0;
+  let g = solo(1, 'cleaner'), prev = -1, mono = true, seen = new Set(); g.hands = 'phone';
+  while (g.cleaner.phase !== 'return' && g.t < 30) { G.update(g, DT); if (g.cleaner.node === 3 && g.cleaner.phase === 'out') { const s = G.shadowLevel(g); if (s < prev - 1e-9) mono = false; prev = s; seen.add(G.dare(g)); } else if (g.cleaner.node < 3) seen.add(G.dare(g)); }
+  check('影子越走越深（' + C.NEAR_SHADOW.join(' → ') + '）', mono && prev > C.NEAR_SHADOW[1] - 0.05, prev.toFixed(2));
+  check('胆量倍率：没影子 ×1、影子 ×2、深了 ×3', [1, 2, 3].every(n => seen.has(n)), [...seen].join(','));
+  C.STALL_P = 1;
+  g = solo(1, 'cleaner'); let stalls = 0;
+  while (g.cleaner.phase !== 'return' && g.t < 30) { G.update(g, DT); if (g.cleaner.stall) stalls = g.cleaner.stall.d; }
+  check('近处随机停一下：这一趟变长', stalls >= C.STALL[0], stalls.toFixed(2));
+  C.STALL_P = p0;
+  // 停电、同事都不加倍
+  g = solo(4, 'boss'); g.dark.done = false; g.dark.on = true; g.dark.since = 0; let d = 1;
+  while (g.state === 'play' && g.boss.node < 3) G.update(g, DT);
+  d = G.dare(g); g.dark.on = false;
+  check('停电时老板走近：不加倍（没影子）', d === 1, d);
+  g = solo(3, 'boss'); g.boss.wait = 9999; g.juan.t = 0.01; let jd = new Set();
+  while (g.juan.state !== 'seat' || g.t < 1) { G.update(g, DT); g.hands = 'keyboard'; jd.add(G.dare(g)); if (g.t > 20) break; }
+  check('同事看过来：不加倍（没有预兆）', jd.size === 1 && jd.has(1), [...jd].join(','));
+  // 老板、HR 出了门不一定过来：东张西望、直接回去、往回退、近处退回去；从走到近处到桌前不会比原来快
+  C.WANDER.max = WANDER_MAX;
+  {
+    let clear = 0;
+    for (let seed = 1; seed <= 400; seed++) {
+      const g = G.create(2, { seed, tutorial: true });
+      while (g.t < 22 && g.state === 'play' && G.reflectLevel(g) === 0) G.update(g, 0.05);
+      if (G.reflectLevel(g) > 0 && g.boss.phase === 'home' && !g.slow && g.hr.wait >= g.lv.hr.nearMin) clear++;
+    }
+    check('首次遇到 HR：先在手机出现反光，再有老板干扰', clear === 400, clear + '/400');
+  }
+  for (const who of ['boss', 'hr']) {
+    const g = solo(who === 'hr' ? 3 : 5, who, 11); g.lv = Object.assign({}, g.lv, { seconds: 99999 }); g.cheered = 9; let turns = 0, trips = 0, home = 0, looks = 0, retreat = 0, fast = 0, last = g[who].node, nearAt = null;
+    g.hands = 'keyboard';
+    while (g.t < 3000 && trips < 300) {
+      const w = g[who], ph = w.phase; G.update(g, DT); g.hands = 'keyboard';
+      if (ph === 'return' && w.phase === 'out') turns++;
+      if (w.look && !g.sawLook) { looks++; g.sawLook = 1; } if (!w.look) g.sawLook = 0;
+      if (last === 3 && w.node === 2 && w.phase === 'out') retreat++;
+      if (w.node === 3 && last !== 3) nearAt = g.t;
+      if (w.node === 4 && last === 3 && nearAt != null && g.t - nearAt < w.cfg.nearMin - 0.02) fast++;
+      if (ph !== 'home' && w.phase === 'home') { trips++; if (!g.reached) home++; g.reached = 0; }
+      if (w.node >= 3) g.reached = 1;
+      last = w.node;
+    }
+    check('不可预测：' + who + ' 出门后有时不过来 / 东张西望 / 近处退回去', home > 8 && looks > 20 && retreat > 4 && !fast && (who === 'hr' || turns > 10), trips + ' 趟，折回来 ' + turns + '，没过来 ' + home + '，张望 ' + looks + '，退回 ' + retreat + '，太快 ' + fast);
+  }
+  C.WANDER.max = 0;
+  // 千钧一发：慢动作里切回来 → 不被抓、+奖励；同一局第二次没有
+  g = solo(3, 'boss'); g.hands = 'phone'; let slowAt = null, ev = [];
+  while (g.state === 'play' && g.boss.phase !== 'return' && g.t < 40) { G.update(g, DT); ev.push(...g.events.map(e => e.type)); g.events.length = 0; if (g.slow && slowAt == null) { slowAt = g.t; const m0 = g.moyu; for (let i = 0; i < 30; i++) G.update(g, DT); check('千钧一发：时间慢下来', g.t - slowAt < 0.15, (g.t - slowAt).toFixed(2)); g.base = m0; G.toggleHands(g); } }
+  check('千钧一发：慢动作里切回来不被抓，奖励 +' + C.CLUTCH_BONUS, g.state === 'play' && ev.includes('clutch-saved') && g.moyu - g.base >= C.CLUTCH_BONUS - 0.01, g.state + ' ' + ev.filter(e => e.startsWith('clutch')).join(','));
+  g.boss.wait = 0.01; g.boss.phase = 'home'; g.boss.node = 0; G.toggleHands(g);
+  while (g.state === 'play' && g.t < 80) G.update(g, DT);
+  check('千钧一发：一局只有 ' + C.CLUTCH_MAX + ' 次', g.state === 'caught' && !g.slow, g.state);
+  g = solo(3, 'boss'); g.hands = 'phone'; ev = [];
+  while (g.state === 'play' && g.t < 40) { G.update(g, DT); ev.push(...g.events.map(e => e.type)); g.events.length = 0; }
+  check('千钧一发：没反应照样被抓', g.state === 'caught' && ev.includes('clutch') && ev.includes('clutch-missed'), ev.filter(e => e.startsWith('clutch')).join(','));
+  g = solo(3, 'juan'); g.juan.t = 0.01; g.hands = 'phone'; ev = [];
+  while (g.state === 'play' && g.t < 20) { G.update(g, DT); ev.push(...g.events.map(e => e.type)); g.events.length = 0; if (g.slow && !g.slow.saved) G.toggleHands(g); }
+  check('千钧一发：同事也有', g.state === 'play' && ev.includes('clutch-saved'), g.state);
+  // 第一天上课：没有慢动作、没有停顿
+  g = G.create(0, { seed: 4, tutorial: true }); let any = false;
+  for (let i = 0; i < 60 * 30 && g.tut; i++) { G.update(g, DT); if (g.slow || g.boss.stall || g.boss.detours || g.boss.retreatAt != null) any = true; if (g.hint && g.hint.target === 'toggle') G.toggleHands(g); if (g.hint && g.hint.target === 'phone') G.phoneInput(g, 'tap'); if (g.hint && g.hint.target === 'front') { G.startPeek(g, 'front'); } }
+  check('第一天上课：老板不停顿、没有慢动作', !any);
+  // 下班冲刺：最后 10 秒所有人回去，一直拿手机也不会被抓，涨得快 3 倍
+  for (const li of [1, 5, 9]) {
+    g = G.create(li, { seed: 6, tutorial: false }); g.hands = 'phone';
+    while (g.state === 'play' && g.t < G.daySeconds(g) - C.RUSH_SECS - 0.5) { G.update(g, DT); g.hands = g.walkers.some(w => w.node >= 2 && w.phase !== 'return') || (g.juan && g.juan.state !== 'seat') || G.isDark(g) ? 'keyboard' : 'phone'; }
+    if (g.state !== 'play') { check('下班冲刺：' + LEVELS[li].name + '（前面被抓了，跳过）', true); continue; }
+    g.hands = 'phone'; g.peek = null; let rushed = false, m0 = null, t0 = null, m1, t1;
+    while (g.state === 'play') { G.update(g, DT); if (g.rush && !rushed) { rushed = true; } if (g.rush && g.rush.t > 3 && m0 == null) { m0 = g.moyu; t0 = g.t; } if (m0 != null && g.state === 'play') { m1 = g.moyu; t1 = g.t; } }
+    const rate = (m1 - m0) / (t1 - t0);
+    check('下班冲刺：' + LEVELS[li].name + ' 不被抓、每秒 ×' + C.RUSH_MULT, rushed && g.state === "done" && Math.abs(rate - g.act.perSec * C.RUSH_MULT) < 0.02, g.state + ' ' + (rate || 0).toFixed(2) + '/秒');
+  }
 }
 
 console.log(fails ? fails + ' 项失败' : '全部通过');

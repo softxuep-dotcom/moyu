@@ -1,5 +1,13 @@
 // 中文（微信版）。{x} 是变量
 export default {
+  'ending.adUnavailable': '广告暂时不可用，请稍后再试',
+  'toast.cleaner': '认出阿姨啦！+{n}',
+  'choice.new': '解锁新玩法',
+  'choice.title': '{day}怎么玩？',
+  'choice.video': '轻点加分',
+  'choice.game': '长按 {s} 秒',
+  'ending.clutch': '极限躲避 {n} 次',
+  'ending.dare': '冒险加分 +{n}',
   "shop.title": "我的工位",
   "shop.desk": "桌面",
   "shop.phone": "手机",
@@ -53,7 +61,8 @@ export default {
   // 提示条
   'toast.hr.leave': 'HR 微笑着走了', 'toast.boss.leave': '老板看你在忙，先走了', 'toast.close': '好险！',
   'toast.dark': '停电了！{n} 秒后来电', 'toast.light': '来电了',
-  'toast.dodged': '躲过去了！', 'toast.star.1': '今天稳了！', 'toast.star.2': '两颗星了！', 'toast.star.3': '三颗星！',
+  'toast.clutch': '千钧一发！+{n}', 'toast.rush': '老板下班了！放开刷！',
+  'toast.dodged': '躲过去了！', 'toast.star.1': '达标啦，撑到下班！', 'toast.star.2': '两颗星了！', 'toast.star.3': '三颗星！',
   'toast.revive.juan': '"再歇一会儿。" 同事点点头，转回去了', 'toast.revive.hr': '"再歇一会儿。" HR 点点头，先走了', 'toast.revive.boss': '"再歇一会儿。" 老板点点头，先走了',
 
   // 教学

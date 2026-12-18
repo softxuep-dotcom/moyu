@@ -2,12 +2,14 @@
 // 规则：start / complete / fail 进 Progress；visible / interact 进 Interaction；其余进 Other。一局只报一次结果。名字里不能有 / 和 ^。
 // first：每份存档每天第一次开始 / 第一次过关（重玩不报），按存档算每天走到多少人。level 是每局都报。
 // try：这份存档这一天第几次开始（try-1 … try-4+），看没过关的人重玩几次、第几次放弃（2026-12-07 加）
-// after：结算 / 被抓页 level-N-win|short|caught 的 shown，和在页上点的 next / again / menu / revive（double、buy、shop、unlock-all 只记不算决定）
+// after：结算 / 被抓页 level-N-win|short|caught 的 shown，和 next / again / menu / revive（复活成功才记，double、buy、shop、unlock-all 只记不算决定）
+// reward-result：激励视频 watched / incomplete / unavailable，发奖成功另记 granted。点击仍记 rewarded 的 interact。
 // caught-why：late / early / saw / no-cue / no-look（见 game.js caughtWhy）
 // 2026-12-07 第 2–5 天的课去掉了（让玩家自己摸索），改加这几个：
 // meet：每份存档和保洁 / HR / 同事 / 停电的前 5 次见面怎么应对的，what = cleaner-1 … dark-5（见 game.js tripEnd）
 // looks：每局结束时每个方向看了几次（0 / 1-2 / 3-5 / 6-10 / 11+）；first-look：这一天第一次玩时，每个方向第几秒第一次看（never = 整局没看）
 // caught-at：第几秒被抓；quit：玩到一半从暂停回日历，第几秒
+// 2026-12-08：clutch / level-N-谁：千钧一发 saved 救回来了、missed 没反应；dare / level-N：这一局在 ×2、×3 时拿着手机一共几秒（敢不敢贪）
 import { measure } from './platform.js';
 
 const WHO = { boss: 'boss', hr: 'hr', juan: 'coworker', cleaner: 'cleaner', dark: 'dark' };
@@ -21,6 +23,7 @@ const times = n => (n === 0 ? '0' : n <= 2 ? '1-2' : n <= 5 ? '3-5' : n <= 10 ? 
 // 这一局每个方向看了几次；这一天第一次玩，再报每个方向第几秒第一次看
 function looks() {
   const g = run.g, s = g.stats;
+  measure('dare', 'level-' + run.level, secs(s.dareT || 0));
   g.lv.peeks.forEach(dir => {
     measure('looks', 'level-' + run.level + '-' + dir, times(s.looks[dir] || 0));
     if (run.tryNo === 1) measure('first-look', 'level-' + run.level + '-' + dir, s.firstLook[dir] == null ? 'never' : secs(s.firstLook[dir]));
@@ -82,12 +85,21 @@ export const track = {
     if (action === 'revive') run.afterTag = null;   // 继续玩：之后再被抓或结算，算新的一页
   },
   // 和某个人第 n 次见面（每份存档只报前几次，app.js 计数）
+  clutch(who, action) { if (run) measure('clutch', 'level-' + run.level + '-' + (WHO[who] || who), action); },
   meet(who, n, action) { measure('meet', (WHO[who] || who) + '-' + n, action); },
   star(n) { if (n === 1) measure('milestone', 'first-star', 'reached'); },
   event(category, what, action) { measure(category, what, action); },
   interact(category, what) { measure(category, what, 'interact'); },
   // 某个页面的按钮露出来了，同一次只报一次
   see(key, list) { if (shown === key) return; shown = key; list.forEach(([c, w]) => measure(c, w, 'visible')); },
+  // SDK 可能比结算页晚就绪，等实际画出激励按钮再记曝光。
+  rewardVisible(buttons) {
+    if (!run?.afterTag || run.rewardShown === run.afterTag) return;
+    const button = buttons.find(b => b.id === 'revive' || b.id === 'doubleCoins');
+    if (!button) return;
+    run.rewardShown = run.afterTag;
+    measure('rewarded', button.id, 'visible');
+  },
   // 每帧：开始玩、教学走到哪一步。步骤按 g.tutTrail 流水报：同一帧里一闪而过的步骤记 skipped（进"其他事件"），不进进度漏斗
   frame(playing, teaching) {
     if (!run) return;

@@ -1,5 +1,5 @@
 import { catalog, itemById, recommend, decorPath, petVideos } from '../logic/decor.js';
-import { portal, FEATURES, VERSION } from '../platform.js';
+import { portal, FEATURES, VERSION, rewardedAvailable } from '../platform.js';
 import { t, num, lang, langs, langName } from '../text/index.js';
 // 熬到六点 —— 画面（Phaser 版）
 // 每帧按当前状态把整屏重画一遍（见 engine/painter.js）。坐标：x 在 750 宽的内容列里，y 是屏幕坐标。
@@ -24,14 +24,14 @@ const OFFICE_MAP = portal === 'wechat' ? 'assets/office-map.jpg' : 'assets/offic
 
 // 所有要加载的图（键就是路径）。firstDay：只要第一天用得到的（Poki 新玩家先加载这些，其余进游戏后再补）
 export function allImagePaths(firstDay = false) {
-  const out = [OFFICE_MAP];
+  const out = [OFFICE_MAP, REACTIONS];
   out.push(ENDING_ICONS);
 
   if (firstDay) {
     ['b1', 'b1_hand', 'b2', 'b2_open', 'e1', 'e3_full', 'desk-shadow'].forEach(k => out.push(M[k].src));
     M.videos.slice(0, 3).forEach(s => out.push(s));
     M.sprites.boss.concat(M.sprites.player.slice(0, 2)).forEach(s => out.push(s.src));
-    out.push(UI.src);
+    out.push(UI.src, CONTROL_ICONS);
     return out;
   }
   ['b1', 'b1_hand', 'b2', 'b2_open', 'b3', 'b4', 'b4_open', 'b4_face', 'e1', 'e2', 'e3', 'e3_full', 'e4', 'e7', 'e8', 's3', 'desk-shadow', 'hr-reflection']
@@ -42,7 +42,7 @@ export function allImagePaths(firstDay = false) {
   ['boss', 'cleaner', 'hr'].forEach(n => M.sprites[n].forEach(s => out.push(s.src)));   // 画面里只画这三种人
   M.sprites.player.slice(0, 2).forEach(s => out.push(s.src));
   out.push(M.sprites.juan[0].src);   // 开局亮主角时用同事的上半身
-  out.push(UI.src);
+  out.push(UI.src, CONTROL_ICONS);
   if (M.b3) Object.keys(M.b3.patches).forEach(k => out.push(M.b3.patches[k].src));
   return out;
 }
@@ -68,15 +68,24 @@ function drawSprite(P, name, i, cx, feet, h) {
   const dh = h * meta.rel, dw = dh * meta.w / meta.h;
   return P.image(meta.src, cx - dw / 2, feet - dh, dw, dh);
 }
+const REACTIONS = 'assets/reactions.png';
+const reactionCells = { relief: 0, gamepad: 1, playing: 2, typing: 3 };
+function reactionIcon(P, name, cx, cy, size) {
+  const cell = reactionCells[name], side = 224;
+  if (P.imageSub(REACTIONS, cell % 2 * side, Math.floor(cell / 2) * side, side, side,
+    cx - size / 2, cy - size / 2, size, size)) return;
+  controlIcon(P, name === 'typing' ? 'work' : name === 'relief' ? 'front' : 'phone', cx, cy, size);
+}
+
 // 图标（tools/build_ui.py 出的图集），size 是长边
 function icon(P, name, cx, cy, size) {
+  if (CONTROL_FRAMES[name]) return controlIcon(P, name, cx, cy, size);
   const [x, y, w, h] = UI[name], k = size / Math.max(w, h);
   return P.imageSub(UI.src, x, y, w, h, cx - w * k / 2, cy - h * k / 2, w * k, h * k);
 }
-// 三个"看"图标用同一个缩放（按最高的那个算），眼睛一样大
-const PEEK_H = Math.max(...['front', 'side', 'back'].map(n => UI[n][3]));
 // 图标整个放进 bw×bh 的框里（宽图标如"看旁边"按宽算，高的按高算）
 function iconFit(P, name, cx, cy, bw, bh) {
+  if (CONTROL_FRAMES[name]) return controlIcon(P, name, cx, cy, Math.min(bw, bh));
   const [, , w, h] = UI[name];
   return icon(P, name, cx, cy, Math.min(bw * Math.max(w, h) / w, bh * Math.max(w, h) / h));
 }
@@ -232,7 +241,10 @@ function pill(P, str, cx, cy, px, color, bg, border, minX, maxX) {
 // ---------- 布局（每帧按屏幕算） ----------
 export function layoutFor(d, lv) {
   const L = playLayout(d, lv);
-  L.phone = screenRect(L.view);
+  // 画面按原图比例靠下对齐。短屏只裁去桌面上沿，触控区域跟随实际手机。
+  const h = Math.max(860, L.view.h);
+  L.sceneView = { ...L.view, y: L.ctrlTop - h, h };
+  L.phone = screenRect(L.sceneView);
   return L;
 }
 
@@ -301,11 +313,57 @@ function drawScreenContent(P, g, r) {
       P.rect(r.x, r.y, r.w, r.h, v.color);
       P.lines(v.title, r.x + r.w / 2, r.y + r.h * 0.45, 30, COL.ink, 'center', true);
     }
-    const n = Game.tapsPerSecond(g), rate = (g.act.perSec || 0) + n * g.act.perTap;   // 自动涨的 + 这一秒点出来的
+    const n = Game.tapsPerSecond(g), rate = ((g.act.perSec || 0) + n * g.act.perTap) * (g.dare || 1);   // 自动涨的 + 这一秒点出来的，再乘胆量倍率
     freshPill(P, r, (g.newClipAt === g.contentIndex ? t('menu.new')+' · ' : '') + t('fresh.rate', { n: num(rate, rate < 1 ? 2 : 1) }), n > 0, null);
   }
   drawPops(P, g, r);
   drawReflection(P, g, r);
+  drawDare(P, g, r);
+}
+
+// 倍率留在左上，右边给 HR 反光。看清保洁后用绿色表示安全。
+const DARE_COL = { 2: '#F59E3B', 3: '#E8483A' };
+function drawDare(P, g, r) {
+  const m = g.dare || 1;
+  const safe = Game.cleanerSafe(g);
+  if ((!safe && m <= 1) || g.state !== 'play' || g.hands !== 'phone') return;
+  const col = safe ? '#55AD79' : g.rush ? '#F6C445' : DARE_COL[m] || DARE_COL[3];
+  const k = pulse(g.clock, safe ? 5 : m >= 3 ? 16 : 9);
+  P.setAlpha(0.55 + 0.45 * k);
+  P.box(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 24, null, col, 10);
+  P.box(r.x + 8, r.y + 8, r.w - 16, r.h - 16, 18, null, col, 4);
+  P.setAlpha(1);
+  if (safe) {
+    P.box(r.x + 14, r.y + 14, r.w - 28, r.h - 28, 18, null, 'rgba(154,255,195,0.48)', 10);
+    icon(P, 'note', r.x + r.w - 50, r.y + 58 - 9 * k, 62);
+  }
+  if (m <= 1) return;
+  if (m >= 3 && !safe) for (let i = 0; i < 10; i++) {
+    const ph = (g.clock * 0.8 + i / 10) % 1, left = i % 2 === 0;
+    const x = (left ? r.x + 6 : r.x + r.w - 6) + Math.sin(g.clock * 5 + i) * 10, y = r.y + r.h * (1 - ph);
+    P.setAlpha(1 - ph); P.circle(x, y, 7 * (1 - ph) + 2, i % 3 ? '#FFC24A' : '#FFF1B8'); P.setAlpha(1);
+  }
+  const bx = r.x + 62, by = r.y + 64, sc = 1 + 0.09 * k;
+  around(P, bx, by, sc, sc, 0, () => {
+    P.circle(bx, by + 4, 46, COL.outline);
+    P.circle(bx, by, 46, col, '#FFFFFF', 4);
+    P.text('×' + m, bx, by, 44, '#FFFFFF', 'center', true);
+  });
+}
+
+// 千钧一发：画面压暗、四周一圈红，上面亮出是谁（不写字）。大按钮在 drawControls 里跳
+function drawSlow(P, g, L, time) {
+  const v = L.view, k = pulse(time, 14);
+  P.rect(v.x, v.y, v.w, v.h, 'rgba(12,10,20,0.32)');
+  for (let i = 0; i < 5; i++) P.box(v.x + 4 + i * 11, v.y + 4 + i * 11, v.w - 8 - i * 22, v.h - 8 - i * 22, 26, null, 'rgba(225,55,40,' + ((0.8 - i * 0.15) * (0.6 + 0.4 * k)) + ')', 11);
+  const s = 150 * Math.min(1, pop(g.slow.t * 1.6) + 0.01);
+  face(P, g.slow.who, v.x + v.w / 2, v.y + 150, s * (1 + 0.06 * k));
+}
+// 下班冲刺：四周一圈金色、上面不停撒彩纸
+function drawRush(P, g, L, time) {
+  const v = L.view, k = pulse(time, 10);
+  for (let i = 0; i < 3; i++) P.box(v.x + 4 + i * 10, v.y + 4 + i * 10, v.w - 8 - i * 20, v.h - 8 - i * 20, 26, null, 'rgba(246,196,69,' + ((0.85 - i * 0.25) * (0.6 + 0.4 * k)) + ')', 9);
+  for (let j = 0; j < 3; j++) confetti(P, v.x + v.w * (0.2 + 0.3 * j), v.y - 30, (g.rush.t + j * 0.37) % 1.1, 14, 260);
 }
 
 // 打小游戏：这一局的进度圈，转满就到账
@@ -336,18 +394,22 @@ function plus(P, str, x, y, px) {
   [[-3, 0], [3, 0], [0, -3], [0, 4], [-2, -2], [2, 3], [-2, 3], [2, -2]].forEach(o => P.text(str, x + o[0], y + o[1], px, '#5A3A1E', 'center', true));
   P.text(str, x, y, px, '#FFD76A', 'center', true);
 }
-const BAR = { x: 40, dy: 104, w: 500, h: 24 };
+const BAR = { x: 44, dy: 88, w: 434, h: 32 };
 const barTip = g => BAR.x + Math.max(BAR.h / 2, BAR.w * Math.min(1, g.moyu / g.lv.stars[2]));
 // 从手机飞到进度条的心：让人看出来进度条是这样涨的
 function drawFlies(P, g, L) {
   if (g.hands !== 'phone' || g.peek) return;
   const r = L.phone, tx = barTip(g), ty = L.hudY + BAR.dy + BAR.h / 2;
   for (const p of g.pops) {
-    const k = Math.min(1, p.t / 0.55);
+    const boost = g.dare >= 3;
+    const k = Math.min(1, p.t / (boost ? 0.39 : 0.55));
     if (k >= 1) continue;
     const e = k * k * (3 - 2 * k), x0 = r.x + r.w * (p.round ? 0.5 : 0.27) + Math.sin(p.k * 2.4) * 30, y0 = r.y + r.h * 0.6;
-    const n = p.round ? 5 : 1;
-    for (let i = 0; i < n; i++) heart(P, x0 + (tx - x0) * e - Math.sin(k * Math.PI) * (50 + i * 34 - (n > 1 ? 70 : 0)), y0 + (ty - y0) * e, p.round ? 20 : 15 + (p.k % 3) * 2);
+    const n = p.round ? 5 : boost ? 2 : 1;
+    for (let i = 0; i < n; i++) {
+      const arc = Math.sin(k * Math.PI) * (54 + (i - (n - 1) / 2) * 46);
+      heart(P, x0 + (tx - x0) * e - arc, y0 + (ty - y0) * e, p.round || boost ? 21 : 15 + (p.k % 3) * 2);
+    }
   }
 }
 function heart(P, x, y, s) {
@@ -360,17 +422,52 @@ function heart(P, x, y, s) {
   P.poly(pts, '#F0566B');
 }
 
-// HR 走到身后时，手机屏幕上映出一个模糊的人影（屏幕反光）
+// 第一次看到反光时闪一下。提示与看身后按钮使用同一段动画。
+function reflectionFlash(g) {
+  const age = g.clock - g.reflectionHintAt;
+  return age >= 0 && age < 0.85 && !g.peek && !g.slow && g.hands === 'phone' && g.hr.phase === 'out'
+    && Game.reflectLevel(g) > 0 ? Math.sin(Math.PI * age / 0.85) : 0;
+}
+// 从原图的透明轮廓生成一次冷白描边，不额外带一张图进微信包。
+function reflectionRim(P, sprite, x, y, w, h) {
+  const key = 'hr-reflection-rim', pad = 5, width = 180, height = 240;
+  if (!P.has(key)) {
+    if (!P.has(sprite.src)) return;
+    const tex = P.scene.textures.createCanvas(key, width + pad * 2, height + pad * 2);
+    const ctx = tex.getContext(), src = P.scene.textures.get(sprite.src).getSourceImage();
+    for (let a = 0; a < 8; a++) {
+      const angle = a * Math.PI / 4;
+      ctx.drawImage(src, pad + Math.round(4 * Math.cos(angle)), pad + Math.round(4 * Math.sin(angle)), width, height);
+    }
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#C2F6FF';
+    ctx.fillRect(0, 0, width + pad * 2, height + pad * 2);
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.drawImage(src, pad, pad, width, height);
+    ctx.globalCompositeOperation = 'source-over';
+    tex.refresh();
+  }
+  const inset = w / width * pad;
+  P.image(key, x - inset, y - inset, w + inset * 2, h + inset * 2);
+}
 function drawReflection(P, g, r) {
   const lvl = Game.reflectLevel(g);
   if (lvl <= 0) return;
-  const w = r.w * 0.5;
+  const flash = reflectionFlash(g);
+  const w = r.w * 0.51;
   const sprite = M['hr-reflection'];
-  P.setAlpha(lvl);
-  P.image(sprite.src, r.x + r.w * 0.44, r.y + r.h * 0.03, w, w * sprite.h / sprite.w);
+  const x = r.x + r.w * 0.44, y = r.y + r.h * 0.03, h = w * sprite.h / sprite.w;
+  P.setAlpha(Math.min(1, lvl + 0.3 + 0.5 * flash));
+  reflectionRim(P, sprite, x, y, w, h);
+  P.setAlpha(Math.min(1, lvl + 0.13 + 0.27 * flash));
+  P.image(sprite.src, x, y, w, h);
   P.setAlpha(1);
-  P.poly([[r.x + r.w * 0.15, r.y], [r.x + r.w * 0.35, r.y], [r.x + r.w * 0.05, r.y + r.h * 0.6], [r.x - r.w * 0.15, r.y + r.h * 0.6]],
-    'rgba(255,255,255,' + (lvl * 0.5) + ')');
+  // 高光靠着倒影外缘，避开脸和左侧倍率。
+  P.setAlpha(0.6 + 0.4 * flash);
+  const glint = 9 + 12 * flash;
+  P.line(x + 8 - glint, y + h * 0.32, x + 8 + glint, y + h * 0.32, '#DAF6FF', 5);
+  P.line(x + 8, y + h * 0.32 - glint, x + 8, y + h * 0.32 + glint, '#FFFFFF', 5);
+  P.setAlpha(1);
 }
 
 // ---------- 工作画面（通用表格），只生成一次贴图 ----------
@@ -436,7 +533,7 @@ function artPose(w) {
   return w.phase === 'return' ? 3 : w.node === 3 ? 1 : 0;
 }
 
-function drawFront(P, g, view) {
+function drawFront(P, g, view, visible) {
   const f = fitOf('b2', view);
   if (!drawBg(P, 'b2', f, view)) { missing(P, view, 'B2'); return; }
   // 只把开门图里门的那一块贴上来，拼出只开左门 / 只开右门 / 都开
@@ -451,14 +548,17 @@ function drawFront(P, g, view) {
   const list = [];
   for (const w of g.walkers) {
     const p = w.node > 0 && ARTPOS_IMG[w.kind] && ARTPOS_IMG[w.kind][w.node];
-    if (p) list.push({ kind: w.kind, p, pose: artPose(w) });
+    if (p) list.push({ kind: w.kind, p, pose: artPose(w), side: Game.lookSide(g, w) });
   }
   list.sort((a, b) => a.p[1] - b.p[1]).forEach(it => {
-    drawSprite(P, it.kind, it.pose, f.x(it.p[0]), f.y(it.p[1]), it.p[2] * f.s);
+    const x = f.x(it.p[0]), y = f.y(it.p[1]), h = it.p[2] * f.s;
+    // 东张西望：人左右翻过来，往那边挪一点
+    if (it.side) around(P, x + it.side * h * 0.04, y - h / 2, -it.side, 1, 0, () => drawSprite(P, it.kind, it.pose, x + it.side * h * 0.04, y, h));
+    else drawSprite(P, it.kind, it.pose, x, y, h);
   });
   // 保洁阿姨无害：头顶一个音符
   const cl = g.cleaner && g.cleaner.node > 0 && ARTPOS_IMG.cleaner && ARTPOS_IMG.cleaner[g.cleaner.node];
-  if (cl) { const r = Math.max(30, cl[2] * f.s * 0.1); bubble(P, f.x(cl[0]), Math.max(view.y + r + 8, f.y(cl[1]) - cl[2] * f.s - r * 1.2), r, 'note'); }
+  if (cl) { const r = Math.max(30, cl[2] * f.s * 0.1); bubble(P, f.x(cl[0]), Math.max(visible.y + r + 8, f.y(cl[1]) - cl[2] * f.s - r * 1.2), r, 'note'); }
   // 显示器那一条重新盖上：站到桌前的人，下半身在显示器后面
   const my = M.b2.monitorTop;
   P.imageSub(M.b2.src, f.sx, my, f.visW, M.b2.h - my, view.x, f.y(my), view.w, (M.b2.h - my) * f.s);
@@ -486,40 +586,46 @@ Object.keys(BACKPOS).forEach(n => { BACKPOS_IMG[n] = imgPos(BACKPOS[n]); });
 function hrPose(w) { return w.phase === 'return' ? 3 : w.node === 4 ? 2 : w.node === 1 ? 0 : 1; }
 
 // First HR lesson: show the inspection ending in a small rear-view inset.
-function drawBack(P, g, view) {
+function drawBack(P, g, view, visible) {
   const f = fitOf('b4', view);
   if (!drawBg(P, 'b4', f, view)) { missing(P, view, 'B4'); return; }
   const d = M.b4.door;
   if (g.hr && g.hr.node >= 1) P.imageSub(M.b4_open.src, d.x, d.y, d.w, d.h, f.x(d.x), f.y(d.y), d.w * f.s, d.h * f.s);
   const w = g.hr;
   if (w && w.node > 0) {
-    const p = BACKPOS_IMG[w.node];
-    drawSprite(P, 'hr', hrPose(w), f.x(p[0]), f.y(p[1]), p[2] * f.s);
+    const p = BACKPOS_IMG[w.node], side = Game.lookSide(g, w), x = f.x(p[0]) + side * p[2] * f.s * 0.04;
+    if (side) around(P, x, f.y(p[1]) - p[2] * f.s / 2, -side, 1, 0, () => drawSprite(P, 'hr', hrPose(w), x, f.y(p[1]), p[2] * f.s));
+    else drawSprite(P, 'hr', hrPose(w), x, f.y(p[1]), p[2] * f.s);
     const r = Math.max(30, p[2] * f.s * 0.08);
-    bubble(P, f.x(p[0]), Math.max(view.y + r + 8, f.y(p[1]) - p[2] * f.s - r), r, 'form');
+    bubble(P, f.x(p[0]), Math.max(visible.y + r + 8, f.y(p[1]) - p[2] * f.s - r), r, 'form');
   }
   drawBg(P, 'b4_face', fitOf('b4_face', view), view); // 小王的脸在最前面，挡住身后的 HR
   // 前置摄像头取景框：四角压暗 + 圆角边框
-  P.image('vignette', view.x, view.y, view.w, view.h);
-  P.box(view.x + 14, view.y + 14, view.w - 28, view.h - 28, 36, null, 'rgba(255,255,255,0.7)', 3);
-  P.circle(52, view.y + 50, 9, '#E24B4A');
-  P.text(t('cam'), 70, view.y + 51, 20, '#FFFFFF', 'left', true);
+  P.image('vignette', visible.x, visible.y, visible.w, visible.h);
+  P.box(visible.x + 14, visible.y + 14, visible.w - 28, visible.h - 28, 36, null, 'rgba(255,255,255,0.7)', 3);
+  P.circle(52, visible.y + 50, 9, '#E24B4A');
+  P.text(t('cam'), 70, visible.y + 51, 20, '#FFFFFF', 'left', true);
 }
 
 // ---------- 周边预兆 ----------
 // 桌面上的人影（像定调效果图那样投在 B1 桌面上），坐标写在原布局里再换算
-function drawDeskShadow(P, view, lvl, dx = 0) {
+function drawDeskShadow(P, view, lvl, dx, visibleTop) {
   const f = fitOf('b1', view);
-  const h = 310 + lvl * 155;
-  const w = h * 1.55;
+  const bottom = f.y(M.b1.deskBottom), room = Math.max(0, bottom - visibleTop - 4);
+  // 短屏裁掉了桌面上沿，影子也要随可见桌面缩小，保住头和肩。
+  const full = (310 + lvl * 155) * f.s;
+  const h = full * Math.min(1, room / (M.b1.deskBottom * f.s));
+  const w = Math.min(full * 1.55, h * 1.9);
   P.setAlpha(lvl);
-  P.image(M['desk-shadow'].src, f.x(547 - w / 2) + dx, f.y(M.b1.deskBottom - h), w * f.s, h * f.s);
+  P.image(M['desk-shadow'].src, f.x(M.b1.w / 2) + dx - w / 2, bottom - h, w, h);
   P.setAlpha(1);
 }
 
-function drawPeripheral(P, g, view, onDesk) {
+function drawPeripheral(P, g, view, onDesk, visibleTop) {
   const lvl = Game.shadowLevel(g);
-  if (lvl > 0 && onDesk) drawDeskShadow(P, view, lvl);
+  // 影子一直跟着脚步轻轻晃；近处停住时晃得大，像在张望（2026-12-08 用户：影子晃来晃去也有压力）
+  const sway = g.walkers.some(w => w.kind !== 'hr' && Game.stalling(w)) ? Math.sin(g.t * 3.2) * 38 : Math.sin(g.t * 5.5) * 9;
+  if (lvl > 0 && onDesk) drawDeskShadow(P, view, lvl, sway, visibleTop);
   else if (lvl > 0) {
     // 工作画面：人影投在表格上沿
     P.setAlpha(lvl);
@@ -593,26 +699,28 @@ function drawMap(P, ox, oy, sc, d, highlight) {
 // ---------- 游戏画面 ----------
 export function drawPlay(P, app, g, d, time) {
   const L = layoutFor(d, g.lv);
-  const view = L.view;
+  const { view, sceneView } = L;
   fullRect(P, d, COL.bg);
   P.translate(d.ox, 0);
 
-  if (g.peek === 'front') drawFront(P, g, view);
-  else if (g.peek === 'side') drawSide(P, g, view);
-  else if (g.peek === 'back') drawBack(P, g, view);
+  if (g.peek === 'front') drawFront(P, g, sceneView, view);
+  else if (g.peek === 'side') drawSide(P, g, sceneView);
+  else if (g.peek === 'back') drawBack(P, g, sceneView, view);
   else {
-    if (g.hands === 'phone') drawPhone(P, g, view, 0, true);
+    if (g.hands === 'phone') drawPhone(P, g, sceneView, 0, true);
     else {
       drawWorkSurface(P,app,g.equip || {},view);
       const p = g.handsDur ? 1 - g.handsT / g.handsDur : 1;
-      if (g.hands === 'toKeyboard') drawPhone(P, g, view, p * (view.h + 40), false);
-      if (g.hands === 'toPhone') drawPhone(P, g, view, (1 - p) * (view.h + 40), false);
+      if (g.hands === 'toKeyboard') drawPhone(P, g, sceneView, p * (sceneView.h + 40), false);
+      if (g.hands === 'toPhone') drawPhone(P, g, sceneView, (1 - p) * (sceneView.h + 40), false);
     }
-    drawPeripheral(P, g, view, g.hands === 'phone');
+    drawPeripheral(P, g, g.hands === 'phone' ? sceneView : view, g.hands === 'phone', view.y);
   }
   if (g.lv.day === 1) drawDayOne(P, g, view);
   if (Game.isDark(g)) drawDark(P, g, L);
   if (g.falseAlarmT > 0) drawFalseAlarm(P, g, view);
+  if (g.rush && g.state === 'play') drawRush(P, g, L, time);
+  if (g.slow && !g.slow.saved && g.state === 'play') drawSlow(P, g, L, time);
 
   // 顶栏和按钮区都是不透明底，顺便盖住画面里伸出去的部分（相当于裁切）
   P.translate(0, 0);
@@ -629,9 +737,13 @@ export function drawPlay(P, app, g, d, time) {
     P.circle(x,y,42,COL.panel); P.image(decorPath('cake'),x-32,y-32,64,64);
     P.arc(x,y,39,-Math.PI/2,-Math.PI/2+Math.PI*2*Math.max(.001,(20-g.t+g.tea.start)/20),COL.teal,7);
   }
-  drawToasts(P, g, view);
-  if (g.state === 'play') drawHint(P, g, L, d, time, app.kbd);
-  drawCheer(P, app.cheer, view);
+  const cheering = g.state === 'play' && (!g.slow || g.slow.saved) && !g.peek && app.cheer;
+  if (!cheering?.icon) drawToasts(P, g, view);
+  // 长按提示与开场头像共用上方空位。有人靠近时，优先留出影子和反光。
+  const phoneHint = g.hint?.target === 'phone' && !g.tut;
+  if (g.state === 'play' && (!phoneHint || (app.opening == null && !g.slow && !cheering
+      && !Game.shadowLevel(g) && !Game.reflectLevel(g) && !g.toasts.length))) drawHint(P, g, L, d, time, app.kbd);
+  if (cheering) drawCheer(P, cheering, view);
   if (app.debug) drawDebug(P, g, view);
   P.translate(0, 0);
 }
@@ -641,42 +753,45 @@ function drawHUD(P, app, g, L) {
   const mins = C.START_MINUTES + Math.floor(g.t / Game.daySeconds(g) * C.GAME_MINUTES);
   const hh = Math.floor(mins / 60), mm = mins % 60;
   const day = g.lv.name + '  ' + hh + ':' + String(mm).padStart(2, '0');
-  P.box(16, y0 + 18, 718, 88, 36, COL.outline);
-  P.box(16, y0 + 12, 718, 88, 36, CARD, COL.outline, 3);
-  P.text(day, 40, y0 + 55, 36, COL.ink, 'left', true);
-  const x1 = Math.max(330, 64 + P.measure(day, 36, true));
-  if (Game.isDark(g)) P.text(t('hud.dark', { n: Math.ceil(Game.darkLeft(g)) }), x1, y0 + 57, 24, COL.coral, 'left', true, cap(570 - x1));
-  else P.text(t('hud.off'), x1, y0 + 57, 24, COL.sub, 'left', false, cap(570 - x1));
+  card(P, { x: 16, y: y0 + 5, w: 718, h: 132 }, { fill: '#FFF7E8', stroke: COL.outline, radius: 32, depth: 5 });
+  P.text(day, 42, y0 + 44, 37, COL.ink, 'left', true, 268);
+  const dark = Game.isDark(g);
+  const label = dark ? t('hud.dark', { n: Math.ceil(Game.darkLeft(g)) }) : t('hud.off');
+  P.text(label, 598, y0 + 44, 28, dark ? COL.coral : COL.sub, 'right', true, 275);
   const pz = L.pause, pd = app.pressedId === 'pause' ? 4 : 0;
   P.box(pz.x, pz.y + 5, pz.w, pz.h, 20, COL.outline);
   P.box(pz.x, pz.y + pd, pz.w, pz.h, 20, '#F2C894', COL.outline, 3);
-  P.box(pz.x + 27, pz.y + 20 + pd, 10, 34, 3, COL.ink);
-  P.box(pz.x + 45, pz.y + 20 + pd, 10, 34, 3, COL.ink);
+  P.box(pz.x + 28, pz.y + 15 + pd, 10, 30, 3, COL.ink);
+  P.box(pz.x + 46, pz.y + 15 + pd, 10, 30, 3, COL.ink);
   app.buttons.push({ id: 'pause', rect: { x: pz.x + P.tx, y: pz.y, w: pz.w, h: pz.h } });
 
   const bx = BAR.x, by = y0 + BAR.dy, bw = BAR.w, bh = BAR.h;
   const bump = g.gainT < 0.22 ? 1 - g.gainT / 0.22 : 0;   // 刚涨分：进度条亮一下、数字跳一下
   const maxV = g.lv.stars[2];
   if (bump > 0) { P.setAlpha(bump); P.box(bx - 5, by - 5, bw + 10, bh + 10, 17, '#F6C768'); P.setAlpha(1); }
-  P.box(bx, by, bw, bh, 12, '#E8CFAE', COL.line, 2);
+  P.box(bx, by, bw, bh, bh / 2, '#F0DFC8', '#845838', 3);
   const fr = Math.min(1, g.moyu / maxV);
   // 按住打小游戏：这一局快要到手的分先画成浅色，松手就没了
   if (g.holding && g.round > 0) {
     const ghost = Math.min(1, (g.moyu + g.act.roundGain * g.round / g.act.roundTime) / maxV);
-    P.box(bx, by, Math.max(bh, bw * ghost), bh, 12, '#EBC48A');
+    P.box(bx + 4, by + 4, Math.max(bh - 8, (bw - 8) * ghost), bh - 8, 12, '#EBC48A');
   }
-  if (fr > 0) P.box(bx, by, Math.max(bh, bw * fr), bh, 12, g.moyu >= g.lv.target ? COL.teal : COL.amber);
-  if (bump > 0) P.circle(barTip(g), by + bh / 2, 13 + 9 * bump, '#FFFFFF', COL.amber, 4);
+  if (fr > 0) {
+    const fill = Math.max(bh - 8, (bw - 8) * fr);
+    P.box(bx + 4, by + 4, fill, bh - 8, 12, g.moyu >= g.lv.target ? '#8EA754' : '#F5AB3A');
+    P.box(bx + 10, by + 7, fill - 12, 5, 2, 'rgba(255,255,255,0.54)');
+  }
+  if (bump > 0) P.circle(barTip(g), by + bh / 2, 9 + 6 * bump, '#FFFFFF', '#D89226', 3);
   g.lv.stars.forEach((v, i) => {
     const x = bx + bw * (v / maxV);
-    P.rect(Math.min(x, bx + bw - 3), by - 6, 3, bh + 12, COL.ink);
     // 星线上的星：够了就变金色并弹一下（第三颗到了直接过关）
-    const got = g.moyu >= v, sx = Math.min(x, bx + bw - 10), k = got && app.cheer && app.cheer.stars === i + 1 ? 1 + 0.6 * (1 - Math.min(1, app.cheer.t / 0.5)) : 1;
-    starShape(P, sx, by - 19, 13 * k, got ? COL.amber : '#E2DCCF', got ? COL.outline : COL.faint);
+    const got = g.moyu >= v;
+    const k = got && app.cheer?.stars === i + 1 ? 1 + 0.35 * Math.max(0, 1 - app.cheer.t / 0.35) : 1;
+    starShape(P, x, by + bh / 2, 23 * k, got ? '#FFCF42' : '#FFFAEC', got ? '#9D561E' : '#A0805B');
   });
   // 显示到下一颗星还差多少
   const next = g.lv.stars.find(v => g.moyu < v) || maxV;
-  P.text(t('hud.score', { n: num(Math.floor(g.moyu * 10 + 1e-6) / 10, 1), max: next }), 712, by + bh / 2, bump > 0.4 ? 31 : 28, bump > 0.4 ? COL.amber : COL.ink, 'right', true, 160);
+  P.text(t('hud.score', { n: num(Math.floor(g.moyu * 10 + 1e-6) / 10, 1), max: next }), 713, by + bh / 2, bump > 0.4 ? 32 : 30, bump > 0.4 ? COL.amber : COL.ink, 'right', true, 198);
 }
 
 // 宽屏两侧：左边按键，右边这一关要提防谁
@@ -726,22 +841,23 @@ function face(P, n, cx, cy, s, e = 1) {
     return;
   }
   const m = M.sprites[n] && M.sprites[n][0];
-  if (!m) return;
-  const [hx, hs] = HEAD[n] || [0.5, 0.36], c = Math.min(m.w, m.h * (0.5 + (hs - 0.5) * e));
-  const sx = Math.max(0, Math.min(m.w - c, m.w * hx - c / 2)), pad = s * 0.06;
+  const size = m && P.texSize(m.src);
+  if (!size) return;
+  const [hx, hs] = HEAD[n] || [0.5, 0.36], c = Math.min(size.w, size.h * (0.5 + (hs - 0.5) * e));
+  const sx = Math.max(0, Math.min(size.w - c, size.w * hx - c / 2)), pad = s * 0.06;
   P.imageSub(m.src, sx, 0, c, c, x + pad, y + pad, s - pad * 2, s - pad * 2);
 }
 // 今天在场的人（停电来过就不算了）
 function present(g) {
   return ['boss', 'cleaner', 'dark', 'juan', 'hr'].filter(k => (k === 'boss' ? g.boss : k === 'dark' ? g.dark && !g.dark.done : g[k]));
 }
-// 小头像排成一排，坐在按钮上沿正中（一半在按钮外，不挡按钮里的眼睛图标）
+// 头像与按钮里的小王之间留出间距。
 function badgeSpots(L, g) {
   const by = {}, out = {};
   present(g).forEach(n => { const dir = DIR_OF[n]; if (L.peeks[dir]) (by[dir] = by[dir] || []).push(n); });
   Object.keys(by).forEach(dir => {
-    const r = L.peeks[dir], list = by[dir], s = 58, gap = 6, w = list.length * s + (list.length - 1) * gap;
-    list.forEach((n, j) => { out[n] = { dir, x: r.x + r.w / 2 - w / 2 + s / 2 + j * (s + gap), y: r.y - 20, s }; });
+    const r = L.peeks[dir], list = by[dir], s = 54, gap = 8, w = list.length * s + (list.length - 1) * gap;
+    list.forEach((n, j) => { out[n] = { dir, x: r.x + r.w / 2 - w / 2 + s / 2 + j * (s + gap), y: r.y - 39, s }; });
   });
   return out;
 }
@@ -754,6 +870,13 @@ function peekFont(P, L) {
 }
 
 // 按钮：图标为主、文字为辅。k 是弹出动画的大小
+const CONTROL_ICONS = 'assets/control-icons.png';
+const CONTROL_FRAMES = {"front": [4, 4, 166, 184], "side": [196, 4, 172, 184], "back": [388, 4, 167, 184], "work": [580, 4, 184, 150], "phone": [772, 4, 149, 184]};
+function controlIcon(P, name, cx, cy, size) {
+  const [x,y,w,h] = CONTROL_FRAMES[name];
+  const scale = size / Math.max(w,h);
+  P.imageSub(CONTROL_ICONS,x,y,w,h,cx-w*scale/2,cy-h*scale/2,w*scale,h*scale);
+}
 function iconButton(P, r, k, o) {
   const w = r.w * k, h = r.h * k, x = r.x + (r.w - w) / 2, y0 = r.y + (r.h - h) / 2;
   const edge = o.stroke || COL.outline, depth = 7, dy = o.pressed ? depth - 1 : 0, y = y0 + dy;   // 和其它按钮一样有厚度，按住就沉下去
@@ -764,11 +887,10 @@ function iconButton(P, r, k, o) {
   const cx = r.x + r.w / 2, cy = r.y + r.h / 2 + dy, is = r.h * 0.72;
   if (r.w > 300) {
     const px = o.px || P.fit(o.label, o.size, r.w - is - 70, true), tw = P.measure(o.label, px, true), left = cx - (is + 22 + tw) / 2;
-    icon(P, o.icon, left + is / 2, cy, is);
+    controlIcon(P, o.icon, left + is / 2, cy, is);
     P.text(o.label, left + is + 22, cy, px, o.color, 'left', true);
   } else {
-    const [, , iw, ih] = UI[o.icon], k = Math.min(r.h * 0.66 / PEEK_H, (r.w - 36) / iw);
-    icon(P, o.icon, cx, y + r.h * 0.37, Math.max(iw, ih) * k);
+    controlIcon(P, o.icon, cx, y + r.h * 0.37, Math.min(r.h * 0.63, r.w - 30));
     P.text(o.label, cx, y + r.h * 0.83, o.px || 26, o.color, 'center', true, r.w - 16);
   }
 }
@@ -780,8 +902,18 @@ function drawControls(P, app, g, L, time) {
   const hit = age != null ? themeOf(g).map(n => DIR_OF[n]) : [];
   if (Game.shows(g, 'look')) {
     dirs.forEach(dir => {
-      const on = g.peek === dir, bounce = hit.includes(dir) ? landing : 1;
-      iconButton(P, L.peeks[dir], pop(g.lookT) * bounce, { icon: dir, label: t('peek.' + dir), size: 36, px: peekPx, color: on ? '#FFFFFF' : '#404E64', fill: on ? '#404E64' : CARD, stroke: '#404E64', pressed: on });
+      const on = g.peek === dir, hint = dir === 'back' ? reflectionFlash(g) : 0;
+      const bounce = hit.includes(dir) ? landing : 1 + 0.09 * hint;
+      if (hint > 0) {
+        const r = L.peeks[dir];
+        P.setAlpha(hint);
+        P.box(r.x - 12, r.y - 10, r.w + 24, r.h + 26, 34, '#86D5EF');
+        P.setAlpha(1);
+      }
+      iconButton(P, L.peeks[dir], pop(g.lookT) * bounce, {
+        icon: dir, label: t('peek.' + dir), size: 36, px: peekPx, color: on ? '#FFFFFF' : '#404E64',
+        fill: on ? '#404E64' : hint > 0.15 ? '#D5F5FF' : CARD, stroke: hint > 0.15 ? '#247A9D' : '#404E64', pressed: on,
+      });
     });
     const spots = badgeSpots(L, g), k = pop(g.lookT);
     Object.keys(spots).reverse().forEach(n => {
@@ -796,7 +928,9 @@ function drawControls(P, app, g, L, time) {
   const alarm = g.lv.day === 1 && phone && !g.peek && Game.shadowLevel(g) > 0;
   const fill = alarm ? BTN.red : phone ? COL.blue : g.hands === 'keyboard' ? BTN.green : '#9CA3AF';
   if (app.ui.dragOverToggle) P.box(tg.x - 6, tg.y - 6, tg.w + 12, tg.h + 12, 34, null, COL.amber, 6);
-  iconButton(P, tg, pop(g.toggleT) * (alarm ? 1 + 0.035 * pulse(time, 14) : 1), { icon: phone || g.hands === 'toKeyboard' ? 'work' : 'phone', label: t('hands.' + g.hands), size: 42, color: '#FFFFFF', fill });
+  const clutch = g.slow && !g.slow.saved;   // 千钧一发：大按钮金框、跳得很快
+  if (clutch) { P.setAlpha(0.5 + 0.5 * pulse(time, 18)); P.box(tg.x - 12, tg.y - 12, tg.w + 24, tg.h + 24, 38, null, COL.amber, 9); P.setAlpha(1); }
+  iconButton(P, tg, pop(g.toggleT) * (clutch ? 1 + 0.07 * pulse(time, 18) : alarm ? 1 + 0.035 * pulse(time, 14) : 1), { icon: phone || g.hands === 'toKeyboard' ? 'work' : 'phone', label: t('hands.' + g.hands), size: 42, color: '#FFFFFF', fill });
 }
 
 // 第一天：工作时四周一圈绿（安全）；老板走到桌前看一眼，竖个大拇指就走
@@ -979,106 +1113,102 @@ export function drawCaughtFreeze(P, app, g, d) {
 }
 // 第一天：对错对比，代替地图。拿着手机 ✗ / 对着电脑 ✓
 function drawRightWrong(P, t) {
-  [['player', 0, 'no', COL.coral, 60], ['player', 1, 'yes', COL.teal, 385]].forEach(([n, i, ic, c, x], j) => {
-    P.box(x, 668, 305, 392, 26, COL.panel, c, 8);
-    const m = M.sprites[n][i], k = Math.min(250 / m.w, 300 / m.h);
-    P.image(m.src, x + 152 - m.w * k / 2, 1040 - m.h * k, m.w * k, m.h * k);
-    const s = 112 * pop(t - 0.35 - j * 0.4);
-    if (s > 0) icon(P, ic, x + 252, 728, s);
-  });
+  rightWrongRow(P, t, 754);
 }
 // ---------- 失败三格图（设计文档 5.2d）----------
 // 第一格当时的情况，第二格错在哪（红框 ✗），第三格该怎么做（绿框 ✓）。一格一格弹出，不等弹完就能点"再来一次"
 const LOOK_DIR = { boss: 'front', hr: 'back', juan: 'side' };
-// 小格里的工位：桌子 + 拿着手机，可选桌上影子、屏幕反光、停电
-function miniDesk(P, r, o = {}) {
-  drawBg(P, 'b1', fitOf('b1', r), r);
-  const sc = screenRect(r), src = M.videos && M.videos[1];
-  if (!src || !drawImgCover(P, src, sc)) P.rect(sc.x, sc.y, sc.w, sc.h, '#F2B880');
-  if (o.reflect && M['hr-reflection']) {
-    const sp = M['hr-reflection'], w = sc.w * 0.62;
-    P.setAlpha(0.85); P.image(sp.src, sc.x + sc.w * 0.34, sc.y + sc.h * 0.03, w, w * sp.h / sp.w); P.setAlpha(1);
+// 各层共用同一个近景裁框，影子拍桌面、反光拍手机，停电把亮着的手机留在暗处。
+function miniDesk(P, r, cue) {
+  const crop = cue === 'shadow' ? { x: 243, y: 0, w: 608, h: 608 }
+    : cue === 'reflect' ? { x: 227, y: 392, w: 640, h: 640 }
+    : { x: 71, y: 0, w: 952, h: 952 };
+  const layer = (src, rect) => phoneLayer(P, src, rect, crop, r);
+  layer(M.b1.src, wholeDesk);
+  if (cue === 'dark') P.rect(r.x, r.y, r.w, r.h, 'rgba(18,20,51,0.76)');
+  layer(M.videos[0], M.b1_hand.screen);
+  const alpha = P.alpha;
+  if (cue === 'shadow') {
+    P.setAlpha(alpha * 0.65);
+    layer(M['desk-shadow'].src, { x: 259, y: 28, w: 576, h: M.b1.deskBottom - 28 });
+  } else if (cue === 'reflect') {
+    P.setAlpha(alpha * 0.86);
+    layer(M['hr-reflection'].src, { x: 464, y: 508, w: 282, h: 376 });
   }
-  drawBg(P, 'b1_hand', fitOf('b1_hand', r), r);
-  if (o.shadow) drawDeskShadow(P, r, 0.6);
-  if (o.dark) {
-    const c = 'rgba(14,16,30,0.72)';
-    P.rect(r.x, r.y, r.w, sc.y - r.y, c); P.rect(r.x, sc.y + sc.h, r.w, r.y + r.h - sc.y - sc.h, c);
-    P.rect(r.x, sc.y, sc.x - r.x, sc.h, c); P.rect(sc.x + sc.w, sc.y, r.x + r.w - sc.x - sc.w, sc.h, c);
+  P.setAlpha(alpha);
+  layer(M.b1_hand.src, wholeDesk);
+  if (cue === 'dark') face(P, 'dark', r.x + r.w / 2, r.y + 44, 66);
+}
+// 只取靠近工位时的脸和半身。看过方向的玩家也能在这一格认出当时的操作。
+function comicVisitor(P, r, who, saw) {
+  if (who === 'juan') {
+    drawImgCover(P, M.b3.patches[saw ? 'stare' : 'look'].src, r);
+  } else {
+    const m = who === 'hr' ? M.sprites.hr[2] : M.sprites.boss[3];
+    const room = who === 'hr' ? M.b4 : M.b2;
+    coverSub(P, room.src, 0, 240, room.w, 590, r.x, r.y, r.w, r.h);
+    coverSub(P, m.src, 0, 0, m.w, m.h, r.x, r.y + 6, r.w, r.h - 6);
+  }
+  if (saw) {
+    const x = r.x + 38, y = r.y + 38;
+    P.circle(x, y, 36, COL.panel, COL.outline, 3);
+    icon(P, LOOK_DIR[who], x, y, 60);
   }
 }
-// 小格里的同事：stare 看着你 / seat 在工作（从 B3 裁出他那一块）
-function juanPic(P, r, state) {
-  const b = M.b3, p = b && b.patches.stare;
-  if (!p) { P.box(r.x, r.y, r.w, r.h, 12, '#D8D2C4'); return; }
-  const ch = p.h, cw = ch * r.w / r.h, sx = p.x + p.w / 2 - cw / 2;
-  if (state === 'stare') P.imageSub(p.src, sx - p.x, 0, cw, ch, r.x, r.y, r.w, r.h);
-  else P.imageSub(b.src, sx, p.y, cw, ch, r.x, r.y, r.w, r.h);
+function comicPlayer(P, r, working) {
+  const size = Math.min(r.w, r.h);
+  reactionIcon(P, working ? 'typing' : 'playing', r.x + r.w / 2 - 5, r.y + r.h - size * 0.47, size * 0.94);
 }
-function badge(P, r, name, y) {
-  const cx = r.x + r.w / 2, cy = y == null ? r.y + r.h - 56 : y;
-  P.box(cx - 46, cy - 46, 92, 92, 20, '#FFFFFF', COL.outline, 3);
-  icon(P, name, cx, cy, 68);
-}
-function bigIcon(P, r, name, y) {
-  const cx = r.x + r.w / 2, cy = y == null ? r.y + r.h / 2 : y, s = Math.min(r.w, r.h) * 0.62;
-  P.box(cx - s / 2 - 14, cy - s / 2 - 14, s + 28, s + 28, 26, '#FFFFFF', COL.outline, 3);
-  iconFit(P, name, cx, cy, s, s * 0.85);
+// 遗漏观察时给出两个动作，沿折箭头读。正在看别处时，先收手机再转头。
+function comicActions(P, r, look, workFirst) {
+  const first = workFirst ? 'work' : look, second = workFirst ? look : 'work';
+  icon(P, first, r.x + 57, r.y + 56, 108);
+  P.line(r.x + 38, r.y + 118, r.x + 38, r.y + 156, COL.teal, 7);
+  P.line(r.x + 35, r.y + 154, r.x + 65, r.y + 154, COL.teal, 7);
+  P.poly([[r.x + 60, r.y + 141], [r.x + 77, r.y + 154], [r.x + 60, r.y + 167]], COL.teal);
+  icon(P, second, r.x + 136, r.y + 137, 112);
 }
 function causePanels(P, c) {
   const who = c.by === 'hr' ? 'hr' : c.by === 'juan' ? 'juan' : 'boss', look = LOOK_DIR[who];
-  const person = r => who === 'juan' ? juanPic(P, r, 'stare') : drawSprite(P, who, 0, r.x + r.w / 2, r.y + r.h - 8, r.h * 0.9);
-  const cue = r => who === 'juan' ? juanPic(P, r, 'stare') : miniDesk(P, r, who === 'boss' ? { shadow: true } : { reflect: true });
-  const player = i => r => drawSprite(P, 'player', i, r.x + r.w / 2, r.y + r.h - 8, r.h * 0.78);
+  const person = r => comicVisitor(P, r, who, c.why === 'saw');
+  const cue = r => {
+    if (who === 'juan') return person(r);
+    const dark = c.cue === 'dark' || c.snap?.dark;
+    miniDesk(P, r, who === 'hr' ? 'reflect' : dark ? 'dark' : 'shadow');
+  };
+  const playing = r => comicPlayer(P, r, false), typing = r => comicPlayer(P, r, true);
   switch (c.why) {
     case 'early':
-      if (who === 'juan') return [r => juanPic(P, r, 'stare'), r => { juanPic(P, r, 'stare'); badge(P, r, 'phone'); }, r => { juanPic(P, r, 'seat'); badge(P, r, 'phone'); }];
-      return [person, r => { drawSprite(P, who, 0, r.x + r.w / 2 + 34, r.y + r.h - 48, r.h * 0.76); drawSprite(P, 'player', 0, r.x + r.w / 2 - 26, r.y + r.h - 8, r.h * 0.58); }, r => {
-        const [img, d] = who === 'hr' ? [M.b4, M.b4.door] : [M.b2, M.b2.doorL], k = Math.min((r.w - 24) / d.w, 250 / d.h);
-        if (!P.imageSub(img.src, d.x, d.y, d.w, d.h, r.x + r.w / 2 - d.w * k / 2, r.y + 18, d.w * k, d.h * k)) P.box(r.x + r.w / 2 - 60, r.y + 18, 120, 240, 6, '#B9C2C8');
-        badge(P, r, 'phone');
-      }];
+    case 'saw':
+      return [person, playing, typing];
     case 'late':   // 手机收到一半，圈没走满
       return [cue, r => {
         const cx = r.x + r.w / 2, cy = r.y + r.h / 2;
-        bigIcon(P, r, 'phone');
-        P.arc(cx, cy, r.w * 0.47, 0, Math.PI * 2, 'rgba(71,58,53,0.18)', 12);
-        P.arc(cx, cy, r.w * 0.47, -Math.PI / 2, Math.PI * 0.6, COL.coral, 12);
-      }, r => { cue(r); badge(P, r, 'work'); }];
-    case 'saw':
-      return [r => { person(r); badge(P, r, look, r.y + 56); }, player(0), player(1)];
-    case 'no-cue':
-      if (c.cue === 'none') return [player(0), r => juanPic(P, r, 'stare'), r => bigIcon(P, r, 'side')];
-      if (c.cue === 'dark') return [r => miniDesk(P, r, { dark: true }), person, r => bigIcon(P, r, 'front')];
-      return [r => bigIcon(P, r, look === 'front' ? 'back' : 'front'), person, r => {
-        badge(P, r, 'work', r.y + r.h * 0.3);
-        P.poly([[r.x + r.w / 2 - 18, r.y + r.h * 0.5 - 6], [r.x + r.w / 2 + 18, r.y + r.h * 0.5 - 6], [r.x + r.w / 2, r.y + r.h * 0.5 + 16]], COL.sub);
-        badge(P, r, look, r.y + r.h * 0.72);
-      }];
+        iconFit(P, 'phone', cx, cy, 126, 126);
+        P.arc(cx, cy, 83, 0, Math.PI * 2, 'rgba(71,58,53,0.18)', 11);
+        P.arc(cx, cy, 83, -Math.PI / 2, Math.PI * 0.6, COL.coral, 11);
+      }, typing];
     case 'no-look':
-      return [cue, player(0), r => bigIcon(P, r, look)];
+    case 'no-cue':
+      if (c.cue === 'elsewhere' || (c.cue === 'dark' && who === 'hr')) {
+        const wrongWay = c.snap?.peek;
+        const mistake = wrongWay && wrongWay !== look
+          ? r => icon(P, wrongWay, r.x + r.w / 2 - 10, r.y + r.h / 2 + 10, 154)
+          : playing;
+        return [person, mistake, r => comicActions(P, r, look, true)];
+      }
+      return [cue, playing, r => comicActions(P, r, look, false)];
   }
   return null;
 }
 function drawCause(P, t, panels) {
-  const W = 196, H = 380, y = 672;
-  [COL.amber, COL.coral, COL.teal].forEach((c, j) => {
-    const a = Math.min(1, Math.max(0, (t - j * 0.35) / 0.25));
-    if (a <= 0) return;
-    const x = 50 + j * (W + 31);
-    P.setAlpha(a);
-    if (j) P.poly([[x - 22, y + H / 2 - 14], [x - 8, y + H / 2], [x - 22, y + H / 2 + 14]], COL.panel);
-    P.box(x, y, W, H, 24, COL.panel);
-    panels[j]({ x: x + 10, y: y + 10, w: W - 20, h: H - 20 });
-    P.box(x, y, W, H, 24, null, c, 7);
-    const s = j ? 84 * pop(t - 0.35 - j * 0.35) : 0;
-    if (s > 0) icon(P, j === 1 ? 'no' : 'yes', x + W - 34, y + 36, s);
-    P.setAlpha(1);
-  });
+  causeRow(P, t, panels, 754);
 }
 // 结算那行字：按原因换
 function causeLine(c) {
   const who = c.by === 'hr' ? 'hr' : c.by === 'juan' ? 'juan' : 'boss';
+  if (c.why === 'late' && c.snap?.dark && who === 'boss') return t('caught.nocue.dark');
+  if (c.cue === 'dark' && who === 'hr') return t('caught.nocue.elsewhere');
   if (c.why === 'early' || c.why === 'late' || c.why === 'saw') return t('caught.' + c.why + '.' + who);
   if (c.why === 'no-cue') return t('caught.nocue.' + c.cue);
   if (c.why === 'no-look' && who !== 'juan') return t('caught.nolook.' + who);
@@ -1116,28 +1246,29 @@ function ribbon(P, cx, cy, w, h) {   // 星星下面的彩带
 }
 function causeRow(P, t, panels, y) {
   const W = 210, H = 212;
-  [COL.amber, COL.coral, COL.teal].forEach((c, j) => {
+  [[COL.amber, COL.panel], [COL.coral, '#FFE2D2'], [COL.teal, '#E8EECF']].forEach(([c, fill], j) => {
     const a = Math.min(1, Math.max(0, (t - j * 0.3) / 0.25));
     if (a <= 0) return;
     const x = 30 + j * 240;
     P.setAlpha(a);
     if (j) P.text('›', x - 15, y + H / 2, 46, COL.sub, 'center', true);
     P.box(x, y + 5, W, H, 24, CARD_EDGE);
-    P.box(x, y, W, H, 24, COL.panel);
+    P.box(x, y, W, H, 24, fill);
     panels[j]({ x: x + 8, y: y + 8, w: W - 16, h: H - 16 });
     P.box(x, y, W, H, 24, null, c, 6);
-    const s = j ? 62 * pop(t - 0.3 - j * 0.3) : 0;
-    if (s > 0) icon(P, j === 1 ? 'no' : 'yes', x + W - 24, y + 26, s);
+    const s = j ? 54 * pop(t - 0.3 - j * 0.3) : 0;
+    if (s > 0) icon(P, j === 1 ? 'no' : 'yes', x + W - 42, y + 42, s);
     P.setAlpha(1);
   });
 }
 function rightWrongRow(P, t, y) {   // 第一天：拿着手机 ✗ / 对着电脑 ✓
-  [[0, 'no', COL.coral, 60], [1, 'yes', COL.teal, 390]].forEach(([i, ic, c, x], j) => {
-    P.box(x, y, 300, 212, 24, COL.panel, c, 6);
-    const m = M.sprites.player[i], k = Math.min(220 / m.w, 196 / m.h);
-    P.image(m.src, x + 150 - m.w * k / 2, y + 206 - m.h * k, m.w * k, m.h * k);
-    const s = 70 * pop(t - 0.35 - j * 0.4);
-    if (s > 0) icon(P, ic, x + 262, y + 34, s);
+  [false, true].forEach((working, j) => {
+    const x = 60 + j * 330;
+    P.box(x, y + 5, 300, 212, 24, CARD_EDGE);
+    P.box(x, y, 300, 212, 24, working ? '#E8EECF' : '#FFE2D2', working ? COL.teal : COL.coral, 6);
+    comicPlayer(P, { x: x + 8, y: y + 8, w: 284, h: 196 }, working);
+    const s = 66 * pop(t - 0.35 - j * 0.4);
+    if (s > 0) icon(P, working ? 'yes' : 'no', x + 250, y + 50, s);
   });
 }
 function endingPage(P, app, d, g, info, save) {
@@ -1146,15 +1277,20 @@ function endingPage(P, app, d, g, info, save) {
   const who = caught ? (g.caught.by === 'hr' || g.caught.by === 'juan' ? g.caught.by : 'boss') : null;
   const hit = (id, x, y, w, h) => app.buttons.push({ id, rect: { x: P.tx + x, y: P.ty + y, w, h } });
   const item = win && (itemById[app.preview] || recommend(save));
-  const revive = caught && !g.reviveUsed;
+  const revive = caught && !g.reviveUsed && (!FEATURES.rewardedRevive || rewardedAvailable());
   const links = win ? (info.hasNext ? [['retry', t('res.again')]] : []).concat(FEATURES.copy ? [['copy', t('res.copy')]] : []) : [];
   // 尺寸照效果图（627 宽的图放大到 750）。先算下面一共多高，剩下的给插图，插图太高就把多的分给间距
-  const TITLE = 172, STARS = 104, CAUSE = 296, CARD_H = win ? 156 : 140, ITEM_H = 178, REST = 56, FOOT = 140, REV = 122, LINKS = 54;
-  const blocks = [TITLE, caught ? CAUSE : STARS, CARD_H].concat(item ? [ITEM_H] : [], caught ? [] : [REST], revive ? [REV] : [], [FOOT], links.length ? [LINKS] : []);
+  const stats = caught ? g.stats : info.stats;
+  const showRisk = stats && (stats.clutches > 0 || stats.dareBonus >= 0.05);
+  const TITLE = 172, STARS = 104, CAUSE = 296, CARD_H = win ? 156 : 140, ITEM_H = 178, REST = 56, FOOT = 140, REV = 122, LINKS = 54, AD_H = 62;
+  const scoreHeight = CARD_H + (showRisk ? 46 : 0);
+  const doubleCoins = win && rewardedAvailable() && info.coins > 0 && !info.coinsDoubled;
+  const blocks = [TITLE, caught ? CAUSE : STARS, scoreHeight].concat(doubleCoins ? [AD_H] : [], item ? [ITEM_H] : [], caught ? [] : [REST], revive ? [REV] : [], [FOOT], links.length ? [LINKS] : []);
   const gaps = blocks.length - 1, screenH = d.H - d.safeBottom, need = blocks.reduce((a, b) => a + b, 0) + gaps * 18 + 26;
   const IHmax = Math.round(screenH * (win ? 0.44 : 0.48));
   let IH = Math.max(330, Math.min(IHmax, screenH - need)), gap = 18 + Math.min(26, Math.max(0, screenH - need - IH) / gaps);
   if (screenH - need < 330) gap = Math.max(6, 18 - (330 - (screenH - need)) / gaps);
+  IH = Math.min(IH, screenH - need + (18 - gap) * gaps);
   fullRect(P, d, CREAM);
   const age = caught ? app.caughtT - 1.1 : app.time - (info.at || 0);   // 这一页出来多久了
   P.translate(d.ox + (caught ? shake(age, 16, 0.35, 50) : 0), top);   // 被抓：整页一震
@@ -1166,9 +1302,14 @@ function endingPage(P, app, d, g, info, save) {
   else if (who === 'boss') {   // E1 老板勾手：方图，顶上留白给台词的那块不要，脸放在可见区域 40% 左右
     const m = M.e1, sh = Math.min(m.h, m.w * ih / 750), y0 = Math.max(0, Math.min(m.h - sh, m.h * 0.44 - sh * 0.42));
     P.imageSub(m.src, 0, y0, m.w, sh, 0, iy, 750, ih);
+  } else if (caught) {
+    // HR 的眼睛比同事低很多。按脸的位置裁，短屏也要留出云边上方的表情。
+    const m = who === 'hr' ? M.e4 : M.e8, eyes = who === 'hr' ? 0.68 : 0.38;
+    const sh = Math.min(m.h, m.w * ih / 750), sw = sh * 750 / ih;
+    const y0 = Math.max(0, Math.min(m.h - sh, m.h * eyes - sh * 0.43));
+    P.imageSub(m.src, (m.w - sw) / 2, y0, sw, sh, 0, iy, 750, ih);
   } else {
-    const m = caught ? M[who === 'hr' ? 'e4' : 'e8'] : M.e7, sz = P.texSize(m.src), cut = caught ? 0.18 : 0;   // E4/E8 顶上留白给台词，裁掉
-    if (sz) coverSub(P, m.src, 0, sz.h * cut, sz.w, sz.h * (1 - cut), 0, iy, 750, ih);
+    drawImgCover(P, M.e7.src, { x: 0, y: iy, w: 750, h: ih });
   }
   if (punch > 1) P.pop();
   // 云边面板：中间一个大圆顶托住标题，两边小波浪
@@ -1218,8 +1359,8 @@ function endingPage(P, app, d, g, info, save) {
   }
   // 放松值 · 休息币
   const S = y, score = Math.floor(caught ? g.moyu : info.moyu), target = caught ? g.lv.target : info.target;
-  P.box(28, S + 6, 694, CARD_H, 38, CARD_EDGE);
-  P.box(28, S, 694, CARD_H, 38, CARD, CARD_EDGE, 3);
+  P.box(28, S + 6, 694, scoreHeight, 38, CARD_EDGE);
+  P.box(28, S, 694, scoreHeight, 38, CARD, CARD_EDGE, 3);
   endingIcon(P, 'sofa', 42, S + (CARD_H - 120) / 2, 124, 120);
   const barW = win ? 260 : 510, lx = 178;
   P.text(win ? t('ending.score', { n: score }) : t('res.score', { n: score, max: target }), lx, S + CARD_H * 0.36, 42, COL.ink, 'left', true, barW + 20);
@@ -1233,10 +1374,18 @@ function endingPage(P, app, d, g, info, save) {
     const spin = cf > 0 && cf < 1 ? Math.max(0.12, Math.abs(Math.cos(ct * 16))) : 1, land = cf >= 1 ? 1 + 0.25 * Math.max(0, 1 - (ct - 0.55) / 0.25) : 1;
     around(P, 528, S + CARD_H / 2, spin * land, land, 0, () => endingIcon(P, 'coin', 484, S + CARD_H / 2 - 44, 88, 88));
     around(P, 582, S + CARD_H / 2 + 2, land, land, 0, () => P.text('+' + Math.round(from + (info.coins - from) * cf), 582, S + CARD_H / 2 + 2, 64, COL.coral, 'left', true, 130));
-    if (FEATURES.rewardedRevive && info.coins > 0 && !info.coinsDoubled)   // 看广告翻倍：贴在卡片右下角
-      button(P, app, 'doubleCoins', { x: 572, y: S + CARD_H - 28, w: 150, h: 54 }, '×2', { fill: '#E2A23B', size: 30, ad: true });
   }
-  y += CARD_H + gap;
+  if (showRisk) {
+    const sy = S + CARD_H;
+    P.line(58, sy - 4, 692, sy - 4, CARD_EDGE, 2);
+    P.text(t('ending.clutch', { n: stats.clutches }), 203, sy + 17, 28, COL.sub, 'center', true, 300);
+    P.text(t('ending.dare', { n: num(stats.dareBonus, 1) }), 547, sy + 17, 28, COL.amber, 'center', true, 300);
+  }
+  y += scoreHeight + gap;
+  if (doubleCoins) {
+    button(P, app, 'doubleCoins', { x: 478, y, w: 244, h: AD_H - 4 }, '×2', { fill: '#E2A23B', size: 34, ad: true });
+    y += AD_H + gap;
+  }
   // 下一件摆件（点卡片进"我的工位"，点价格直接买）
   if (item) {
     P.box(28, y, 694, ITEM_H, 38, '#EEF0D6');
@@ -1296,6 +1445,7 @@ function endingPage(P, app, d, g, info, save) {
   return true;
 }
 export function drawCaught(P, app, g, d) {
+  app.buttons.length = 0;
   const tx = P.tx;
   if (endingPage(P, app, d, g, null, null)) { P.translate(tx, 0); return; }
   P.translate(0, 0);
@@ -1316,7 +1466,7 @@ export function drawCaught(P, app, g, d) {
   else if (g.lv.day === 1) drawRightWrong(P, app.caughtT - 1.1); else drawCaughtMap(P, g.caught);
   if (FEATURES.rewardedRevive) {
     const again = { fill: COL.teal, size: 38 };
-    if (g.reviveUsed) button(P, app, 'retry', { x: 60, y: 1086, w: 630, h: 116 }, t('caught.retry'), again);
+    if (g.reviveUsed || !rewardedAvailable()) button(P, app, 'retry', { x: 60, y: 1086, w: 630, h: 116 }, t('caught.retry'), again);
     else {
       button(P, app, 'retry', { x: 60, y: 1086, w: 305, h: 116 }, t('caught.retry'), again);
       button(P, app, 'revive', { x: 385, y: 1086, w: 305, h: 116 }, '', { fill: COL.amber });
@@ -1366,18 +1516,23 @@ export function drawCover(P, app, d, time) {
 export function drawMenu(P, app, save, d) {
   pageBg(P, d);
   P.translate(d.ox, blockTop(d));
+  // 在短屏上先收紧标题和日历的留白，给胶囊、底部按钮和预告留足空间。
+  const compact = Math.max(0, Math.min(1, (1334 - (d.H - d.safeTop - d.safeBottom)) / 200));
+  const rowY = (normal, short) => Math.round(normal + (short - normal) * compact);
   // 暗门：左上角连点 12 下解锁全部（看不见，先放进去，别的按钮盖在上面）
   app.buttons.push({ id: 'secret', btn: true, rect: { x: 0, y: 0, w: P.tx + 190, h: P.ty + 200 } });
-  pageTitle(P, t('title'), 150, 104, 660);
+  pageTitle(P, t('title'), rowY(150, 64), rowY(104, 80), 660);
   // 休息币
   const cw = Math.max(170, P.measure(String(save.coins), 38, true) + 110);
-  card(P, { x: 375 - cw / 2, y: 218, w: cw, h: 70 }, { radius: 35 });
-  coinText(P, save.coins, 375, 253, 38, TITLE_INK, 'center');
+  const coinY = rowY(218, 118);
+  card(P, { x: 375 - cw / 2, y: coinY, w: cw, h: 70 }, { radius: 35 });
+  coinText(P, save.coins, 375, coinY + 35, 38, TITLE_INK, 'center');
   // 翻周（后面的周没解锁也能翻过去看）
   const pages = Math.ceil(LEVELS.length / DAYS_PER_PAGE), first = app.page * DAYS_PER_PAGE;
-  P.text(t('menu.week', { n: app.page + 1, a: first + 1, b: Math.min(LEVELS.length, first + DAYS_PER_PAGE) }), 375, 352, 36, COL.sub, 'center', true, 360);
+  const weekY = rowY(314, 206);
+  P.text(t('menu.week', { n: app.page + 1, a: first + 1, b: Math.min(LEVELS.length, first + DAYS_PER_PAGE) }), 375, weekY + 38, 36, COL.sub, 'center', true, 360);
   const arrow = (id, x, dir, on) => {   // 字体里的 ‹ › 太小，自己画三角
-    const r = { x, y: 314, w: 96, h: 80 }, dy = on && app.pressedId === id ? 6 : 0;
+    const r = { x, y: weekY, w: 96, h: 80 }, dy = on && app.pressedId === id ? 6 : 0;
     if (on) button(P, app, id, r, '', { fill: BTN.light, radius: 30 });
     else P.box(r.x, r.y, r.w, r.h, 30, '#F3E2C8', CARD_EDGE, 3);
     const cx = r.x + r.w / 2 + dir * 3, cy = r.y + r.h / 2 + dy;
@@ -1388,7 +1543,7 @@ export function drawMenu(P, app, save, d) {
   // 六天：撕页日历
   const days = LEVELS.slice(first, first + DAYS_PER_PAGE).map((lv, i) => ({ name: lv.name, idx: first + i }));
   days.forEach((dd, i) => {
-    const c = i % 3, row = Math.floor(i / 3), r = { x: 38 + c * 234, y: 432 + row * 272, w: 206, h: 240 };
+    const c = i % 3, row = Math.floor(i / 3), r = { x: 38 + c * 234, y: rowY(432, 320) + row * rowY(272, 258), w: 206, h: rowY(240, 230) };
     const open = dd.idx < save.unlocked, cleared = save.cleared[dd.idx + 1];
     const dy = open ? cardButton(P, app, 'day:' + dd.idx, r, { stroke: COL.outline, edge: COL.outline, depth: 7 }) : card(P, r, { fill: '#F1E3CF', stroke: CARD_EDGE });
     const y = r.y + dy, head = open ? (cleared ? BTN.green : BTN.red) : '#CDBBA6';
@@ -1417,19 +1572,49 @@ export function drawMenu(P, app, save, d) {
   });
   // 休息方式（解锁第二种以后，日历上随时换，记在存档里）
   const multi = LEVELS.findIndex(l => l.activities.length > 1);
-  let y = 1000;
+  let y = rowY(1000, 838);
   if (C.SHOW_RANK) { button(P, app, 'rank', { x: 38, y, w: 674, h: 80 }, t('menu.rank'), { fill: BTN.light }); y += 104; }
   else if (multi >= 0 && save.unlocked > multi) {
     const ids = LEVELS[multi].activities, cur = ids.indexOf(save.activity) >= 0 ? save.activity : ids[0];
     segmented(P, app, { x: 38, y, w: 674, h: 84 }, ids, cur, id => 'act:' + id, id => ACTIVITIES[id].name);
   }
-  y = 1112;
+  y = rowY(1112, 944);
   // 底部：设置（方形） + 我的工位（大按钮）
   button(P, app, 'settings', { x: 38, y, w: 150, h: 116 }, t('menu.settings'), { fill: BTN.light, size: 32, radius: 36 });
   button(P, app, 'shop', { x: 212, y, w: 500, h: 116 }, t('shop.title'), { fill: BTN.green, size: 48 });
   if (catalog.some(i => newlyAffordable(save, i))) P.circle(700, y + 8, 14, COL.coral, '#FFFFFF', 3);
   const soon = upcoming(save.unlocked);   // 后面还有新东西就预告；全解锁了不再放说明（三行字会压到按钮）
-  if (soon) P.text(soon, 375, 1290, 28, COL.sub, 'center', true, 680);
+  if (soon) P.text(soon, 375, rowY(1290, 1098), 28, COL.sub, 'center', true, 680);
+  P.translate(0, 0);
+}
+
+// 首次解锁长按玩法时，两张卡直接开局，后续可以回日历切换。
+export function drawActivityChoice(P, app, d, lv) {
+  const h = 670, age = app.time - app.choiceAt;
+  app.buttons.length = 0;
+  fullRect(P, d, 'rgba(45,28,20,0.62)');
+  P.translate(d.ox, blockTop(d, h));
+  card(P, { x: 34, y: 0, w: 682, h }, { fill: CREAM, stroke: COL.outline, edge: COL.outline, lw: 5, radius: 48, depth: 9 });
+  P.box(223, 24, 304, 54, 27, '#F6C764', COL.outline, 3);
+  P.text(t('choice.new'), 375, 51, 31, COL.ink, 'center', true, 276);
+  pageTitle(P, t('choice.title', { day: lv.name }), 133, 58, 594);
+  lv.activities.forEach((id, i) => {
+    const act = ACTIVITIES[id], hold = act.input === 'hold', x = 216 + i * 318;
+    const dy = cardButton(P, app, 'choice-' + id, { x: x - 145, y: 193, w: 290, h: 332 }, {
+      fill: hold ? '#ECF1D2' : '#FFF6E2', stroke: COL.outline, edge: COL.outline, lw: 4, depth: 8, radius: 36,
+    });
+    const y = 193 + dy, k = 0.84 + 0.16 * pop(age - i * 0.12);
+    if (hold) reactionIcon(P, 'gamepad', x - 9, y + 101, 184 * k);
+    else controlIcon(P, 'phone', x - 10, y + 103, 166 * k);
+    const ph = age % (hold ? act.roundTime : 0.72) / (hold ? act.roundTime : 0.72);
+    const down = hold || ph < 0.42, hx = x + 36, hy = y + 132;
+    P.circle(hx, hy, 25, 'rgba(255,255,255,0.85)');
+    P.arc(hx, hy, 25, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (hold ? Math.max(0.01, ph) : 1), hold ? COL.teal : COL.amber, 6);
+    drawHand(P, hx + (down ? 0 : 10), hy + (down ? 0 : 12), down, 0.35);
+    P.text(t('act.' + id), x, y + 226, 42, COL.ink, 'center', true, 252);
+    P.text(t('choice.' + id, { s: act.roundTime }), x, y + 284, 33, hold ? COL.teal : COL.amber, 'center', true, 252);
+  });
+  button(P, app, 'choice-close', { x: 232, y: 564, w: 286, h: 74 }, t('back'), { fill: BTN.light, size: 32 });
   P.translate(0, 0);
 }
 
@@ -1638,6 +1823,18 @@ function drawCheer(P, c, view) {
   if (!c) return;
   const cy = view.y + view.h * 0.4, end = Math.min(1, (1.7 - c.t) * 4);
   P.setAlpha(end);
+  if (c.icon) {
+    const relief = c.icon === 'relief', y = view.y + 87, k = 0.82 + 0.18 * pop(c.t);
+    const w = Math.min(578, 164 + P.measure(c.text, 36, true)), x = (W - w) / 2;
+    around(P, 375, y, k, k, 0, () => {
+      P.box(x, y - 46, w, 92, 46, '#F6FAE6', COL.outline, 4);
+      if (relief) reactionIcon(P, 'relief', x + 54, y - 6, 138);
+      else icon(P, 'note', x + 59, y, 76);
+      P.text(c.text, x + 124, y, 36, COL.teal, 'left', true, w - 150);
+    });
+    P.setAlpha(1);
+    return;
+  }
   confetti(P, 375, cy, c.t, 26 + c.stars * 10, 620);
   for (let i = 0; i < c.stars; i++) {
     const k = c.t - i * 0.1, r = 46 * pop(k), x = 375 + (i - (c.stars - 1) / 2) * 120;
@@ -1662,7 +1859,7 @@ export function drawResult(P, app, info, save, d, time) {
   if (win) resultShop(P,app,save);
   if (win) P.text(upcoming(app.levelIndex+1),375,498,23,COL.sub,'center',true,630);
   button(P,app,'shop',{x:485,y:30,w:205,h:60},t('shop.title'),{fill:COL.teal,size:22});
-  if (win && FEATURES.rewardedRevive && !info.coinsDoubled) button(P,app,'doubleCoins',{x:515,y:937,w:165,h:50},'×2',{size:26,ad:true});
+  if (win && rewardedAvailable() && info.coins > 0 && !info.coinsDoubled) button(P,app,'doubleCoins',{x:515,y:937,w:165,h:50},'×2',{size:26,ad:true});
   const st = info.stars;
   const age = time - (info.at || 0);
   [0, 1, 2].forEach(i => {

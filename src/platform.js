@@ -73,10 +73,22 @@ export async function commercialBreak(mute) {
   catch { /* 放不出来就直接继续 */ }
   finally { mute(false); }
 }
-// 激励视频：看完返回 true
+// SDK 初始化完成才展示广告入口。是否有广告可播，仍以本次请求为准。
+export function rewardedAvailable() {
+  return FEATURES.rewardedRevive && typeof sdk?.rewardedBreak === 'function';
+}
+
 export async function rewardedBreak(mute) {
-  if (!sdk) return false;
-  try { return (await sdk.rewardedBreak(() => mute(true))) === true; }
-  catch { return false; }
+  if (!rewardedAvailable()) return 'unavailable';
+  let started = false;
+  try {
+    const completed = await sdk.rewardedBreak(() => {
+      started = true;
+      mute(true);
+    });
+    if (completed === true) return 'watched';
+    return started ? 'incomplete' : 'unavailable';
+  }
+  catch { return 'unavailable'; }
   finally { mute(false); }
 }

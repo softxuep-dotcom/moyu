@@ -1,5 +1,13 @@
 // Français (Poki). Adapté, pas traduit mot à mot.
 export default {
+  'ending.adUnavailable': 'Pub indisponible. Réessaie plus tard.',
+  'toast.cleaner': 'C’est la femme de ménage ! +{n}',
+  'choice.new': 'Nouveau mode',
+  'choice.title': '{day} · Choisis ton mode',
+  'choice.video': 'Touche pour marquer',
+  'choice.game': 'Maintiens {s} s',
+  'ending.clutch': 'Esquives : {n}',
+  'ending.dare': 'Bonus de risque +{n}',
   'ending.double': 'Voir une pub\nPièces ×2', 'ending.noReward': 'Pub non terminée. Aucun bonus.',
   'ending.caught': 'Repéré !', 'ending.unlock': 'Prochain objet',
   'ending.win': 'Journée finie !',
@@ -54,6 +62,7 @@ export default {
 
   'toast.hr.leave': 'La RH sourit et s’en va', 'toast.boss.leave': 'Le patron te voit travailler et repart', 'toast.close': 'Ouf, c’était juste !',
   'toast.dark': 'Panne de courant ! Retour dans {n} secondes', 'toast.light': 'Le courant est revenu !',
+  'toast.clutch': 'De justesse ! +{n}', 'toast.rush': 'Le patron est rentré ! Lâche-toi !',
   'toast.dodged': 'Esquivé !', 'toast.star.1': 'Objectif atteint !', 'toast.star.2': 'Deux étoiles !', 'toast.star.3': 'Trois étoiles !',
   'toast.revive.juan': '« C’était des recherches ! » Il se retourne', 'toast.revive.hr': '« C’était des recherches ! » La RH laisse passer', 'toast.revive.boss': '« C’était des recherches ! » Le patron laisse passer',
 

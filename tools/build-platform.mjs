@@ -42,8 +42,10 @@ if (wx) {
   const {default: sharp} = await import('sharp');
   await sharp(await readFile(join(out,'assets/office-map.webp'))).jpeg({quality:88}).toFile(join(out,'assets/office-map.jpg'));
   await unlink(join(out,'assets/office-map.webp'));
-  await sharp(await readFile(join(out,'assets/office-endings.webp'))).jpeg({quality:90}).toFile(join(out,'assets/office-endings.jpg'));
-  await unlink(join(out,'assets/office-endings.webp'));
+  // 结算页已经使用独立插图和图标，去掉旧效果图和历史构建留下的 JPG。
+  for (const name of ['office-endings.webp', 'office-endings.jpg']) {
+    await rm(join(out, 'assets', name), { force: true });
+  }
   const bindings = 'window self document navigator location screen performance Image HTMLImageElement HTMLCanvasElement HTMLElement HTMLVideoElement CanvasRenderingContext2D WebGLRenderingContext WebGL2RenderingContext Event CustomEvent XMLHttpRequest localStorage URLSearchParams requestAnimationFrame cancelAnimationFrame fetch'.split(' ');
   for (const chunk of first.output.filter(entry=>entry.type==='chunk')) {
     await write(chunk.fileName,'(function(globalThis){const {'+bindings.join(',')+'}=globalThis;\n'+chunk.code+'\n})(require("./adapter.js").host);');
@@ -54,9 +56,10 @@ if (wx) {
   await unlink(join(out,'assets/loading.jpg'));   // Poki 网页加载画面用的
   for (const name of await readdir(join(out,'assets'))) {
     const path = join(out,'assets',name);
-    if (/^(it|juan)_|^player_[23]|^s2\.|^e5\./.test(name)) { await unlink(path); continue; }
+    if (/^it_|^juan_[12]\.png$|^player_[23]|^s2\.|^e5\./.test(name)) { await unlink(path); continue; }
     const original = await readFile(path);
     const image = sharp(original);
+    if (name === 'juan_0.png') image.resize({width:110});
     const packed = name.endsWith('.png')
       ? await image.png({palette:true,quality:85}).toBuffer()
       : await image.jpeg({quality:67,mozjpeg:true}).toBuffer();
@@ -90,7 +93,7 @@ if (wx) {
     const {default: sharp} = await import('sharp');
     for (const name of await readdir(join(out,'assets'))) {
       const path = join(out,'assets',name);
-      if (/^(it|juan)_|^player_[23]|^s2\.|^e5\./.test(name)) { await unlink(path); continue; }   // 画面里没用到
+      if (/^it_|^juan_[12]\.png$|^player_[23]|^s2\.|^e5\./.test(name)) { await unlink(path); continue; }   // juan_0 用于出场头像
       if (!/\.(png|jpg)$/.test(name)) continue;
       const original = await readFile(path), image = sharp(original);
       const packed = await (name.endsWith('.png') ? image.png({palette:true,quality:90}) : image.jpeg({quality:78,mozjpeg:true})).toBuffer();

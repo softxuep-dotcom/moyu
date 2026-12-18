@@ -1,5 +1,13 @@
 // Deutsch (Poki). Locker, mit „du“, nicht Wort für Wort übersetzt.
 export default {
+  'ending.adUnavailable': 'Werbung nicht verfügbar. Versuch es später.',
+  'toast.cleaner': 'Nur die Reinigungskraft! +{n}',
+  'choice.new': 'Neuer Spielmodus',
+  'choice.title': '{day} · Modus wählen',
+  'choice.video': 'Tippen für Punkte',
+  'choice.game': '{s} Sek. halten',
+  'ending.clutch': 'Knapp entwischt: {n}',
+  'ending.dare': 'Risikobonus +{n}',
   'ending.double': 'Werbung ansehen\nMünzen ×2', 'ending.noReward': 'Werbung nicht zu Ende geschaut. Keine Belohnung.',
   'ending.caught': 'Erwischt!', 'ending.unlock': 'Als Nächstes für deinen Platz',
   'ending.win': 'Feierabend!',
@@ -54,6 +62,7 @@ export default {
 
   'toast.hr.leave': 'HR lächelt und geht weiter', 'toast.boss.leave': 'Der Chef sieht dich arbeiten und geht', 'toast.close': 'Das war knapp!',
   'toast.dark': 'Stromausfall! In {n} Sekunden ist er vorbei', 'toast.light': 'Der Strom ist wieder da!',
+  'toast.clutch': 'Haarscharf! +{n}', 'toast.rush': 'Der Chef ist weg! Leg los!',
   'toast.dodged': 'Entkommen!', 'toast.star.1': 'Ziel erreicht!', 'toast.star.2': 'Zwei Sterne!', 'toast.star.3': 'Drei Sterne!',
   'toast.revive.juan': '„Das war Recherche!“ Er zuckt mit den Schultern', 'toast.revive.hr': '„Das war Recherche!“ HR lässt es durchgehen', 'toast.revive.boss': '„Das war Recherche!“ Der Chef lässt es durchgehen',
 

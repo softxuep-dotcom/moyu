@@ -1,5 +1,13 @@
 // English (Poki). Written for an international audience, not translated line by line.
 export default {
+  'ending.adUnavailable': 'Ad unavailable. Try again later.',
+  'toast.cleaner': 'Just the cleaner! +{n}',
+  'choice.new': 'New way to play',
+  'choice.title': '{day} · Pick a mode',
+  'choice.video': 'Tap for a boost',
+  'choice.game': 'Hold for {s}s',
+  'ending.clutch': 'Close saves: {n}',
+  'ending.dare': 'Risk bonus +{n}',
   'ending.double': 'Watch ad\nfor 2× coins', 'ending.noReward': 'Ad not completed. No reward granted.',
   'ending.caught': 'Caught!', 'ending.unlock': 'Next for your desk',
   'ending.win': 'Clocked out!',
@@ -54,6 +62,7 @@ export default {
 
   'toast.hr.leave': 'HR smiles and walks away', 'toast.boss.leave': 'The boss sees you working and leaves', 'toast.close': 'That was close!',
   'toast.dark': 'Blackout! Power’s back in {n} seconds', 'toast.light': 'The lights are back!',
+  'toast.clutch': 'Close shave! +{n}', 'toast.rush': 'Boss went home! Go wild!',
   'toast.dodged': 'Dodged!', 'toast.star.1': 'Goal reached!', 'toast.star.2': 'Two stars!', 'toast.star.3': 'Three stars!',
   'toast.revive.juan': '“It was research!” He shrugs and turns back', 'toast.revive.hr': '“It was research!” HR lets it slide', 'toast.revive.boss': '“It was research!” The boss lets it slide',
 

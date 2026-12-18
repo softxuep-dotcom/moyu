@@ -1,5 +1,13 @@
 // Español (Poki). Adaptado, no traducido palabra por palabra. Neutro para España y Latinoamérica (tú).
 export default {
+  'ending.adUnavailable': 'Anuncio no disponible. Inténtalo más tarde.',
+  'toast.cleaner': '¡Es la de limpieza! +{n}',
+  'choice.new': 'Nuevo modo',
+  'choice.title': '{day} · Elige un modo',
+  'choice.video': 'Toca para sumar',
+  'choice.game': 'Mantén {s} s',
+  'ending.clutch': 'Por los pelos: {n}',
+  'ending.dare': 'Por arriesgar +{n}',
   'ending.double': 'Ver anuncio\nMonedas ×2', 'ending.noReward': 'Anuncio no completado. Sin recompensa.',
   'ending.caught': '¡Te descubrieron!', 'ending.unlock': 'Próximo objeto',
   'ending.win': '¡Fin de la jornada!',
@@ -54,6 +62,7 @@ export default {
 
   'toast.hr.leave': 'La de RR. HH. sonríe y se va', 'toast.boss.leave': 'El jefe te ve trabajando y se va', 'toast.close': '¡Por poco!',
   'toast.dark': '¡Apagón! La luz vuelve en {n} segundos', 'toast.light': '¡Ha vuelto la luz!',
+  'toast.clutch': '¡Por los pelos! +{n}', 'toast.rush': '¡El jefe se fue! ¡A tope!',
   'toast.dodged': '¡Esquivado!', 'toast.star.1': '¡Objetivo cumplido!', 'toast.star.2': '¡Dos estrellas!', 'toast.star.3': '¡Tres estrellas!',
   'toast.revive.juan': '«¡Estaba investigando!» Se da la vuelta', 'toast.revive.hr': '«¡Estaba investigando!» RR. HH. lo deja pasar', 'toast.revive.boss': '«¡Estaba investigando!» El jefe lo deja pasar',
 

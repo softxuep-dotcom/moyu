@@ -2,7 +2,15 @@
 // 游戏画面：顶栏贴安全区上沿，按钮贴安全区下沿，多出来的高度先给中间的游戏画面，再给按钮。
 // 其他页面（日历、开场、结算、被抓…）是 750×1334 的一块，在安全区里垂直居中，背景铺满全屏。
 
+import { portal } from '../platform.js';
+
 export const BASE_W = 750;
+// Poki 手机网页底部有一条游戏信息栏（图标 + 名字 + 制作方），盖在游戏上面，约 63 CSS 像素高（2026-12-09 用户截图）。
+// 手机（触屏）上给它留出来，按钮不放在那里；电脑上没有这条
+const POKI_BAR = 76;
+function pokiBar() {
+  return portal === 'poki' && typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? POKI_BAR : 0;
+}
 export const BASE_H = 1334;
 
 let probe = null;
@@ -25,7 +33,7 @@ export function screenDims(scene) {
   const mini = globalThis.__MOYU_MINIGAME__;
   const safe = mini?.info.safeArea;
   const ins = safe ? {top: Math.max(safe.top, mini.capsule?.bottom || 0), bottom: Math.max(0, window.innerHeight - safe.bottom)} : cssInsets();
-  return { W, H, ox: Math.round((W - BASE_W) / 2), safeTop: ins.top * k, safeBottom: ins.bottom * k };
+  return { W, H, ox: Math.round((W - BASE_W) / 2), safeTop: ins.top * k, safeBottom: Math.max(ins.bottom, pokiBar()) * k };
 }
 
 // 750×1334 的整块页面在安全区里居中时的上边距
@@ -40,14 +48,16 @@ export function playLayout(d, lv) {
   const ctrlExtra = Math.min(extra, 80); extra -= ctrlExtra;
   viewExtra += Math.min(extra, 150);          // 画面最高 1150，再多就留在按钮下面
   const hudY = Math.round(d.safeTop);
-  const view = { x: 0, y: hudY + 150, w: BASE_W, h: 860 + viewExtra };
+  // 短屏还要扣掉微信胶囊和底部横条，预留两排按钮以及上方头像。
+  const available = d.H - hudY - d.safeBottom;
+  const view = { x: 0, y: hudY + 150, w: BASE_W, h: Math.min(860 + viewExtra, available - 150 - 352) };
   const ctrlTop = view.y + view.h;
   const peekH = Math.round(112 + ctrlExtra * 0.35), toggleH = Math.round(120 + ctrlExtra * 0.35);
-  const peekY = Math.round(ctrlTop + 26 + ctrlExtra * 0.1);
+  const peekY = Math.round(ctrlTop + 76 + ctrlExtra * 0.1);
   const L = {
     hudY, view, ctrlTop,
     ctrlBottom: d.H,
-    pause: { x: 650, y: hudY + 18, w: 82, h: 74 },
+    pause: { x: 636, y: hudY + 14, w: 84, h: 60 },
     peeks: {},
     toggle: { x: 60, y: peekY + peekH + 24, w: 630, h: toggleH },
   };
